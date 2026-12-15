@@ -33,6 +33,7 @@ expect_failure //tests:missing_storage 'missing provider for root//features/note
 expect_failure //tests:two_stores 'ambiguous provider for root//features/notes:noteStore'
 expect_failure //tests:cycle 'eager construction cycle'
 expect_failure //tests:protocol_as_socket 'Expected a socket: root//tests:First'
+expect_failure //tests:own_socket 'cannot take its own socket'
 expect_failure //tests:libraryAsContract 'SwiftProtocol'
 expect_failure //tests/bypass:bypass 'not visible'
 
@@ -49,7 +50,8 @@ for variant in production preview; do
 
     assembly=$("$b" build "//apps:${variant}_source" --show-simple-output)
     grep -Fq "$provider()" "$assembly"
-    grep -Fq 'PruneBlankNotes(noteStore: noteStore)' "$assembly"
+    grep -Fq 'let noteTools = NoteTools(noteStore: noteStore)' "$assembly"
+    grep -Fq 'PruneBlankNotes(tools: noteTools)' "$assembly"
     deps=$("$b" cquery "filter('^root//features/', deps(//apps:${variant}_app))" | awk '{print $1}')
     grep -Fxq 'root//features/text:text_ffi' <<< "$deps"
     if grep -Fxq "root//features/storage:$other" <<< "$deps"; then

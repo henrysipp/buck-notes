@@ -39,9 +39,59 @@ _socket_rule = rule(impl = _socket, attrs = {
 def socket(name, contract, multiple = False):
     _socket_rule(name = name, contract = contract, multiple = multiple, visibility = ["PUBLIC"])
 
+ToolboxInfo = provider(fields = ["id", "name", "sockets"])
+
+def _toolbox_source(ctx):
+    if not ctx.attrs.sockets:
+        fail("A toolbox needs at least one socket")
+    fields = {}
+    modules = {}
+    for dep in ctx.attrs.sockets:
+        socket = dep[SocketInfo]
+        if dep.label.name in fields:
+            fail("conflicting socket names in toolbox: " + dep.label.name)
+        typ = "any " + socket.contract.name
+        fields[dep.label.name] = "[" + typ + "]" if socket.multiple else typ
+        modules[socket.contract.module] = True
+    name = ctx.attrs.struct
+    lines = ["import " + m for m in sorted(modules.keys())]
+    lines.extend(["", "public struct " + name + " {"])
+    lines.extend(["    public let {}: {}".format(key, typ) for key, typ in fields.items()])
+    lines.append("    public init(" + ", ".join([key + ": " + typ for key, typ in fields.items()]) + ") {")
+    lines.extend(["        self.{} = {}".format(key, key) for key in fields])
+    lines.extend(["    }", "}"])
+    return [DefaultInfo(default_output = ctx.actions.write(name + ".swift", "\n".join(lines) + "\n"))]
+
+_toolbox_source_rule = rule(impl = _toolbox_source, attrs = {
+    "struct": attrs.string(),
+    "sockets": attrs.list(attrs.dep(providers = [SocketInfo])),
+})
+
+def _toolbox(ctx):
+    sockets = [d.label.raw_target() for d in ctx.attrs.sockets]
+    return ctx.attrs.implementation.providers + [ToolboxInfo(id = ctx.label.raw_target(), name = ctx.label.name, sockets = sockets)]
+
+_toolbox_rule = rule(impl = _toolbox, attrs = {
+    "implementation": attrs.dep(),
+    "sockets": attrs.list(attrs.dep(providers = [SocketInfo])),
+})
+
+def toolbox(name, sockets, visibility = None):
+    # The struct and its module share the toolbox's name.
+    _toolbox_source_rule(name = name + "_source", struct = name, sockets = sockets)
+    native.apple_library(
+        name = name + "_swift",
+        module_name = name,
+        srcs = [":" + name + "_source"],
+        exported_deps = sockets,
+        preferred_linkage = "static",
+        swift_version = "6",
+    )
+    _toolbox_rule(name = name, implementation = ":" + name + "_swift", sockets = sockets, visibility = visibility)
+
 Intent = provider(fields = ["id", "name", "fields"])
 Catalog = provider(fields = ["intents"])
-Binding = provider(fields = ["id", "kind", "target", "module", "symbol", "inputs", "socket"])
+Binding = provider(fields = ["id", "kind", "target", "module", "symbol", "inputs", "socket", "toolbox"])
 
 def _lower(name):
     return name[:1].lower() + name[1:]
@@ -98,13 +148,16 @@ def _binding(ctx):
     impl = ctx.attrs.implementation
     target = ctx.attrs.target.label.raw_target()
     socket = ctx.attrs.target.get(SocketInfo)
-    inputs = [d.label.raw_target() for d in ctx.attrs.sockets]
+    available = [d.label.raw_target() for d in ctx.attrs.sockets]
+    tools = ctx.attrs.toolbox[ToolboxInfo] if ctx.attrs.toolbox else None
+    inputs = tools.sockets if tools else []
     if ctx.attrs.kind == "provider":
         if not socket:
             fail("Expected a socket: " + str(target))
-        if target not in inputs:
+        if target not in available:
             fail("Provider must depend on its socket: " + str(target))
-        inputs.remove(target)
+        if target in inputs:
+            fail("Provider cannot take its own socket from a toolbox: " + str(target))
     elif not ctx.attrs.target.get(Intent):
         fail("Expected an intent: " + str(target))
     # Link only selected implementations through the composition library.
@@ -114,8 +167,9 @@ def _binding(ctx):
         target = target,
         module = _module(impl),
         symbol = ctx.attrs.symbol,
-        inputs = sorted(inputs, key = str),
+        inputs = inputs,
         socket = socket,
+        toolbox = tools,
     )]
 
 _registration = rule(impl = _binding, attrs = {
@@ -124,10 +178,11 @@ _registration = rule(impl = _binding, attrs = {
     "symbol": attrs.string(),
     "variants": attrs.option(attrs.list(attrs.string()), default = None),
     "implementation": attrs.dep(),
+    "toolbox": attrs.option(attrs.dep(providers = [ToolboxInfo]), default = None),
     "sockets": attrs.query(),
 })
 
-def _register(name, kind, target, implementation, symbol, variants):
+def _register(name, kind, target, implementation, symbol, toolbox, variants):
     if variants != None and (not variants or not all(variants)):
         fail("Specify at least one variant or omit variants to register everywhere")
     _registration(
@@ -136,19 +191,31 @@ def _register(name, kind, target, implementation, symbol, variants):
         target = target,
         implementation = implementation,
         symbol = symbol,
+        toolbox = toolbox,
         variants = variants,
         sockets = "kind('^_socket_rule$', deps({}, 1))".format(implementation),
         visibility = ["root//apps:", "root//tests:"],
     )
 
-def handles_intent(intent, implementation, handler, name = None, variants = None):
-    _register(name, "handler", intent, implementation, handler, variants)
+# A registration with a toolbox receives it as `tools:`. Without one it takes no sockets.
+def handles_intent(intent, implementation, handler, toolbox = None, name = None, variants = None):
+    _register(name, "handler", intent, implementation, handler, toolbox, variants)
 
-def provides_socket(socket, implementation, provider, name = None, variants = None):
-    _register(name, "provider", socket, implementation, provider, variants)
+def provides_socket(socket, implementation, provider, toolbox = None, name = None, variants = None):
+    _register(name, "provider", socket, implementation, provider, toolbox, variants)
 
-def _arguments(binding):
-    return [s.name + ": " + s.name for s in binding.inputs]
+def _arguments(binding, built, setup):
+    tools = binding.toolbox
+    if not tools:
+        return []
+    name = _lower(tools.name)
+    if name not in built:
+        built[name] = tools.id
+        sockets = [s.name + ": " + s.name for s in tools.sockets]
+        setup.append("        let {} = {}({})".format(name, tools.name, ", ".join(sockets)))
+    elif built[name] != tools.id:
+        fail("conflicting names in assembly: {} and {}".format(built[name], tools.id))
+    return ["tools: " + name]
 
 def _assembly(ctx):
     intents = ctx.attrs.catalog[Catalog].intents
@@ -156,14 +223,17 @@ def _assembly(ctx):
     providers, handlers = resolve(intents, bindings)
     imports = {b.module: True for b in bindings}
     imports.update({group[0].socket.contract.module: True for group in providers})
+    imports.update({b.toolbox.name: True for b in bindings if b.toolbox})
     lines = ["import Intents"] + ["import " + m for m in sorted(imports)]
     lines.extend(["", "public final class Assembly {", "    public let dispatcher: IntentDispatcher"])
     setup = []
+    # Each toolbox is built once, right before the first registration that takes it.
+    built = {group[0].target.name: group[0].target for group in providers}
     for group in providers:
         socket = group[0].socket
         prop = group[0].target.name
         typ = "any " + socket.contract.name
-        constructors = [b.module + "." + b.symbol + "(" + ", ".join(_arguments(b)) + ")" for b in group]
+        constructors = [b.module + "." + b.symbol + "(" + ", ".join(_arguments(b, built, setup)) + ")" for b in group]
         if socket.multiple:
             typ = "[" + typ + "]"
             value = "[" + ", ".join(constructors) + "]"
@@ -175,7 +245,7 @@ def _assembly(ctx):
     routes = []
     for i in intents:
         b = handlers[i.id]
-        args = ["intent", "dispatcher: dispatcher"] + _arguments(b)
+        args = ["intent", "dispatcher: dispatcher"] + _arguments(b, built, setup)
         routes.append("            " + _lower(i.name) + ": { intent, dispatcher in " + b.module + "." + b.symbol + ".handle(" + ", ".join(args) + ") }")
     lines.append("    public init() {")
     lines.extend(setup)

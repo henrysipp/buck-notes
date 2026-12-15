@@ -6,6 +6,7 @@ provides_socket(
     socket = "//features/startup:startupJobs",
     implementation = ":samples",
     provider = "SampleNotes",
+    toolbox = "//features/notes:NoteTools",
     variants = ["preview", "cli"],
 )
 
@@ -15,7 +16,7 @@ apple_library(
     name = "samples",
     module_name = "SampleData",
     srcs = ["Private/SampleNotes.swift"],
-    exported_deps = ["//features/notes:noteStore", "//features/startup:startupJobs"],
+    exported_deps = ["//features/notes:NoteTools", "//features/startup:startupJobs"],
     preferred_linkage = "static",
     swift_version = "6",
 )

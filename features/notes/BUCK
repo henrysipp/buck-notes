@@ -1,4 +1,4 @@
-load("//build_defs:wiring.bzl", "handles_intent", "intent", "provides_socket", "socket", "swift_protocol")
+load("//build_defs:wiring.bzl", "handles_intent", "intent", "provides_socket", "socket", "swift_protocol", "toolbox")
 
 # Protocols
 
@@ -7,6 +7,10 @@ swift_protocol(name = "NoteStore", src = "Public/NoteStore.swift", deps = [":mod
 # Sockets
 
 socket(name = "noteStore", contract = ":NoteStore")
+
+# Toolboxes
+
+toolbox(name = "NoteTools", sockets = [":noteStore"], visibility = ["PUBLIC"])
 
 # Intents
 
@@ -19,6 +23,7 @@ provides_socket(
     socket = "//features/startup:startupJobs",
     implementation = ":maintenance",
     provider = "PruneBlankNotes",
+    toolbox = ":NoteTools",
 )
 
 # Intent handlers
@@ -27,12 +32,14 @@ handles_intent(
     intent = ":CreateNote",
     implementation = ":handlers",
     handler = "CreateNoteHandler",
+    toolbox = ":NoteTools",
 )
 
 handles_intent(
     intent = ":DeleteNote",
     implementation = ":handlers",
     handler = "DeleteNoteHandler",
+    toolbox = ":NoteTools",
 )
 
 # Libraries
@@ -51,7 +58,7 @@ apple_library(
     name = "handlers",
     module_name = "NoteHandlers",
     srcs = ["Private/NoteHandlers.swift"],
-    exported_deps = [":noteStore", "//features:all"],
+    exported_deps = [":NoteTools", "//features:all"],
     preferred_linkage = "static",
     swift_version = "6",
 )
@@ -60,7 +67,7 @@ apple_library(
     name = "maintenance",
     module_name = "NoteMaintenance",
     srcs = ["Private/PruneBlankNotes.swift"],
-    exported_deps = [":noteStore", "//features/startup:startupJobs"],
+    exported_deps = [":NoteTools", "//features/startup:startupJobs"],
     preferred_linkage = "static",
     swift_version = "6",
 )

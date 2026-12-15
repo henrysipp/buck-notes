@@ -1,4 +1,4 @@
-load("//build_defs:wiring.bzl", "provides_socket", "socket", "swift_protocol")
+load("//build_defs:wiring.bzl", "provides_socket", "socket", "swift_protocol", "toolbox")
 
 # Protocols
 
@@ -8,6 +8,10 @@ swift_protocol(name = "Greeting", src = "Public/Greeting.swift")
 
 socket(name = "original", contract = ":Greeting")
 socket(name = "echo", contract = ":Greeting")
+
+# Toolboxes
+
+toolbox(name = "EchoTools", sockets = [":original"])
 
 # Socket providers
 
@@ -22,6 +26,7 @@ provides_socket(
     socket = ":echo",
     implementation = ":repeater",
     provider = "Echo",
+    toolbox = ":EchoTools",
     variants = ["pair"],
 )
 
@@ -40,7 +45,7 @@ apple_library(
     name = "repeater",
     module_name = "GreetingRepeater",
     srcs = ["Private/Echo.swift"],
-    exported_deps = [":echo", ":original"],
+    exported_deps = [":EchoTools", ":echo"],
     preferred_linkage = "static",
     swift_version = "6",
 )

@@ -1,9 +1,10 @@
+import EchoTools
 import GreetingSocket
 
 public struct Echo: Greeting {
     public let text: String
 
-    public init(original: any Greeting) {
-        text = "echo " + original.text
+    public init(tools: EchoTools) {
+        text = "echo " + tools.original.text
     }
 }

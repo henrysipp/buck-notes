@@ -1,12 +1,13 @@
 import Foundation
 import NoteStoreSocket
+import NoteTools
 import Notes
 import StartupJobSocket
 
 public struct SampleNotes: StartupJob {
     private let store: any NoteStore
 
-    public init(noteStore: any NoteStore) { store = noteStore }
+    public init(tools: NoteTools) { store = tools.noteStore }
 
     public func run() async {
         guard store.all().isEmpty else { return }

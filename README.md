@@ -25,7 +25,7 @@ You need Xcode with an iOS 18+ simulator, Python 3.9+, `zstd` and [mise](https:/
 | Path | Contents |
 | --- | --- |
 | [build_defs/toolchains](build_defs/toolchains/BUCK) | Apple, Swift and Rust toolchains that follow the SDK chosen with `-c notes.sdk=` |
-| [build_defs/wiring.bzl](build_defs/wiring.bzl) | `swift_protocol`, `socket`, `intent`, `handles_intent`, `provides_socket`, `app_graph` and the app bundle rule |
+| [build_defs/wiring.bzl](build_defs/wiring.bzl) | `swift_protocol`, `socket`, `toolbox`, `intent`, `handles_intent`, `provides_socket`, `app_graph` and the app bundle rule |
 | [build_defs/resolve.bzl](build_defs/resolve.bzl) | Graph validation and provider ordering |
 | [build_defs/catalog.py](build_defs/catalog.py) | Finds intents and registrations with `buck2 uquery` before each build |
 | [third_party/rust](third_party/rust/BUCK) | Crates resolved by Cargo and turned into Buck targets by Reindeer |
@@ -67,9 +67,7 @@ swift_protocol(name = "NoteStore", src = "Public/NoteStore.swift", deps = [":mod
 socket(name = "noteStore", contract = ":NoteStore")
 ```
 
-A library that depends on `//features/notes:noteStore` gets `noteStore: any NoteStore` passed to its registered handler or provider. Depending on `:NoteStore` gives access to the type without injection. The socket name becomes the Swift property and argument label. `multiple = True` collects every provider into an array, as in [startupJobs](features/startup/BUCK).
-
-Providers register beside their library, and `variants` limits a registration to the named app graphs.
+Providers register beside their library, and `variants` limits a registration to the named app graphs. `multiple = True` on a socket collects every provider into an array, as in [startupJobs](features/startup/BUCK).
 
 ```python
 provides_socket(
@@ -79,6 +77,33 @@ provides_socket(
     variants = ["preview", "cli"],
 )
 ```
+
+## Toolboxes
+
+A `toolbox` names the sockets a feature's code may use, and Buck generates a Swift struct with one property per socket.
+
+```python
+toolbox(name = "NoteTools", sockets = [":noteStore"], visibility = ["PUBLIC"])
+
+provides_socket(
+    socket = "//features/startup:startupJobs",
+    implementation = ":maintenance",
+    provider = "PruneBlankNotes",
+    toolbox = ":NoteTools",
+)
+```
+
+```swift
+import NoteTools
+
+public struct PruneBlankNotes: StartupJob {
+    public init(tools: NoteTools) { store = tools.noteStore }
+}
+```
+
+A registration with a toolbox gets it as `tools:` in its initializer or `handle`. A registration without one takes no sockets, and depending on a socket or protocol directly only makes the type importable. The library depends on the toolbox target, which exports its sockets' protocols.
+
+The assembly builds each toolbox once, after the providers for all of its sockets. A registration needs every socket in its toolbox, so keep a provider's toolbox free of sockets that depend back on it. A provider also can't take a toolbox that contains its own socket.
 
 [apps/BUCK](apps/BUCK) creates one graph per variant. Buck filters registrations before creating dependencies, so the production app never compiles or links the memory store. A graph with a missing provider, two providers for a single socket or a constructor cycle fails during analysis, before any Swift compiles.
 
@@ -91,10 +116,11 @@ handles_intent(
     intent = ":CreateNote",
     implementation = ":handlers",
     handler = "CreateNoteHandler",
+    toolbox = ":NoteTools",
 )
 ```
 
-The handler is a public static `handle` that takes the intent, the dispatcher and its injected sockets. See [NoteHandlers.swift](features/notes/Private/NoteHandlers.swift). Each intent needs exactly one handler per variant.
+The handler is a public static `handle` that takes the intent, the dispatcher and its toolbox if it has one. See [NoteHandlers.swift](features/notes/Private/NoteHandlers.swift). Each intent needs exactly one handler per variant.
 
 Recursive queries only work from the command line, so Make runs [catalog discovery](build_defs/catalog.py) first and writes the labels to `.build/intents.conf`. Run `make catalog` after changing intents or registrations if you call `.build/buck2` directly.
 

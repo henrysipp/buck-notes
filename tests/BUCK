@@ -1,4 +1,4 @@
-load("//build_defs:wiring.bzl", "app_graph", "provides_socket", "socket", "swift_protocol")
+load("//build_defs:wiring.bzl", "app_graph", "provides_socket", "socket", "swift_protocol", "toolbox")
 
 NOTE_ROUTES = ["//features/notes:CreateNoteHandler", "//features/notes:DeleteNoteHandler"]
 
@@ -12,6 +12,11 @@ swift_protocol(name = "Second", src = "Public/Second.swift")
 socket(name = "first", contract = ":First")
 socket(name = "second", contract = ":Second")
 
+# Toolboxes
+
+toolbox(name = "FirstTools", sockets = [":first"])
+toolbox(name = "SecondTools", sockets = [":second"])
+
 # Invalid socket. Its contract must be a Swift protocol.
 socket(name = "libraryAsContract", contract = ":cyclic")
 
@@ -21,12 +26,14 @@ provides_socket(
     socket = ":first",
     implementation = ":cyclic",
     provider = "A",
+    toolbox = ":SecondTools",
 )
 
 provides_socket(
     socket = ":second",
     implementation = ":cyclic",
     provider = "B",
+    toolbox = ":FirstTools",
 )
 
 # Invalid registration. A protocol alone cannot request injection.
@@ -35,6 +42,15 @@ provides_socket(
     socket = ":First",
     implementation = ":cyclic",
     provider = "A",
+)
+
+# Invalid registration. A provider cannot be built from its own socket.
+provides_socket(
+    name = "own_socket",
+    socket = ":first",
+    implementation = ":cyclic",
+    provider = "A",
+    toolbox = ":FirstTools",
 )
 
 # Test graphs
@@ -72,7 +88,7 @@ apple_binary(
 apple_library(
     name = "cyclic",
     srcs = ["Cyclic.swift"],
-    exported_deps = [":first", ":second"],
+    exported_deps = [":FirstTools", ":SecondTools", ":first", ":second"],
     preferred_linkage = "static",
     swift_version = "6",
 )
