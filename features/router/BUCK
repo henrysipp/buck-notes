@@ -1,4 +1,4 @@
-# Only an app's generated assembly depends on this. Features send through //features/intents.
+# An app's generated assembly creates the router. Features send through //features/intents.
 apple_library(
     name = "router",
     module_name = "Router",
@@ -6,5 +6,4 @@ apple_library(
     exported_deps = ["//features/intents:intents"],
     preferred_linkage = "static",
     swift_version = "6",
-    visibility = ["PUBLIC"],
 )

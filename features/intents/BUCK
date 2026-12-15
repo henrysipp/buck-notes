@@ -5,5 +5,4 @@ apple_library(
     srcs = glob(["*.swift"]),
     preferred_linkage = "static",
     swift_version = "6",
-    visibility = ["PUBLIC"],
 )

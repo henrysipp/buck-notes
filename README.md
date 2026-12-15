@@ -54,7 +54,6 @@ apple_library(
     deps = [":text_ffi"],
     preferred_linkage = "static",
     swift_version = "6",
-    visibility = ["root//features/notes:", "root//tests:"],
 )
 ```
 
@@ -84,7 +83,6 @@ hb_apple_library(
     module_name = "MemoryStorage",
     srcs = ["Private/MemoryNoteStore.swift"],
     plugins = [plugin(NOTE_STORE_SOCKET, name = "MemoryNoteStore")],
-    visibility = ["//apps:", "//tests:"],
 )
 ```
 
@@ -121,7 +119,7 @@ These fail during analysis, before any Swift compiles:
 A `toolbox` names the sockets a library's plugins may use. Buck generates a Swift struct with one property per socket, plus the dispatcher.
 
 ```python
-toolbox(name = "NoteTools", sockets = [NOTE_STORE_SOCKET], visibility = ["PUBLIC"])
+toolbox(name = "NoteTools", sockets = [NOTE_STORE_SOCKET])
 
 hb_apple_library(
     name = "notes",

@@ -49,7 +49,7 @@ def socket_libraries(sockets):
         if s.package != package:
             fail("{} is not defined in {}".format(s.id, package))
         _swift_library(name = s.name + "_swift", module_name = s.module, srcs = ["Public/" + s.name + ".swift"], exported_deps = s.deps)
-        _sockets_rule(name = s.name, implementation = ":" + s.name + "_swift", sockets = [_wire(s)], visibility = ["PUBLIC"])
+        _sockets_rule(name = s.name, implementation = ":" + s.name + "_swift", sockets = [_wire(s)])
 
 # Toolboxes
 
@@ -85,7 +85,7 @@ _toolbox_rule = rule(impl = _toolbox, attrs = {
 })
 
 # The struct and its module share the toolbox's name. Every toolbox also carries the dispatcher.
-def toolbox(name, sockets = [], visibility = None):
+def toolbox(name, sockets = []):
     fields = []
     modules = {"Intents": True}
     for s in sockets:
@@ -102,7 +102,6 @@ def toolbox(name, sockets = [], visibility = None):
         sockets = [s.id for s in sockets],
         props = [s.prop for s in sockets],
         deps = libraries,
-        visibility = visibility,
     )
 
 # Libraries
@@ -138,7 +137,7 @@ _library_rule = rule(impl = _library, attrs = {
 # Each plugin is a Swift type in this library. It takes `init(tools:)` when the
 # library has a toolbox and `init()` when it doesn't. An app that links the
 # library gets its plugins, including those of the hb_apple_library targets it depends on.
-def hb_apple_library(name, plugins = [], toolbox = None, deps = [], exported_deps = [], visibility = None, **kwargs):
+def hb_apple_library(name, plugins = [], toolbox = None, deps = [], exported_deps = [], **kwargs):
     wired = {dep: True for dep in exported_deps}
     for p in plugins:
         wired[p.socket.library if p.socket else INTENTS] = True
@@ -152,7 +151,6 @@ def hb_apple_library(name, plugins = [], toolbox = None, deps = [], exported_dep
         plugins = [(_wire(p.socket) if p.socket else "", p.name) for p in plugins],
         toolbox = toolbox,
         deps = deps + wired.keys(),
-        visibility = visibility,
     )
 
 # Apps

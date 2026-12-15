@@ -12,7 +12,6 @@ hb_apple_library(
     srcs = ["Left.swift"],
     exported_deps = [":PairIntents"],
     plugins = [intent_handler(name = "Receiver")],
-    visibility = ["//tests:"],
 )
 
 # Extra is a second Ping handler for the graph that must fail at launch.
@@ -22,7 +21,6 @@ hb_apple_library(
     toolbox = ":PairTools",
     exported_deps = [":PairIntents"],
     plugins = [intent_handler(name = "Receiver")],
-    visibility = ["//tests:"],
 ) for side in ["Right", "Extra"]]
 
 hb_apple_library(
@@ -30,7 +28,6 @@ hb_apple_library(
     module_name = "GreetingSource",
     srcs = ["Original.swift"],
     plugins = [plugin(GREETING_SOCKET, name = "Original")],
-    visibility = ["//tests:"],
 )
 
 hb_apple_library(
@@ -39,5 +36,4 @@ hb_apple_library(
     srcs = ["Repeater.swift"],
     toolbox = ":EchoTools",
     plugins = [plugin(ECHO_SOCKET, name = "Repeater")],
-    visibility = ["//tests:"],
 )

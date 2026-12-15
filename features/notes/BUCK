@@ -4,14 +4,13 @@ load(":sockets.bzl", "NOTE_STORE_SOCKET", "SOCKETS")
 
 socket_libraries(SOCKETS)
 
-toolbox(name = "NoteTools", sockets = [NOTE_STORE_SOCKET], visibility = ["PUBLIC"])
+toolbox(name = "NoteTools", sockets = [NOTE_STORE_SOCKET])
 
 hb_apple_library(
     name = "models",
     module_name = "Notes",
     srcs = ["Public/CreateNoteIntent.swift", "Public/DeleteNoteIntent.swift", "Public/Note.swift"],
     exported_deps = ["//features/text:text"],
-    visibility = ["PUBLIC"],
 )
 
 hb_apple_library(
@@ -24,5 +23,4 @@ hb_apple_library(
         intent_handler(name = "DeleteNoteHandler"),
         plugin(STARTUP_JOB_SOCKET, name = "PruneBlankNotes"),
     ],
-    visibility = ["//apps:", "//tests:"],
 )

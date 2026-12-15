@@ -15,5 +15,4 @@ apple_library(
     deps = [":text_ffi"],
     preferred_linkage = "static",
     swift_version = "6",
-    visibility = ["root//features/notes:", "root//tests:"],
 )

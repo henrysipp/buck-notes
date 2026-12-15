@@ -1,14 +1,13 @@
 load("//build_defs:hb_defs.bzl", "hb_apple_library", "plugin")
 load("//features/notes:sockets.bzl", "NOTE_STORE_SOCKET")
 
-# An app links one of these. Features can't depend on either.
+# An app links one of these.
 
 hb_apple_library(
     name = "file",
     module_name = "FileStorage",
     srcs = ["Private/FileNoteStore.swift"],
     plugins = [plugin(NOTE_STORE_SOCKET, name = "FileNoteStore")],
-    visibility = ["//apps:", "//tests:"],
 )
 
 hb_apple_library(
@@ -16,5 +15,4 @@ hb_apple_library(
     module_name = "MemoryStorage",
     srcs = ["Private/MemoryNoteStore.swift"],
     plugins = [plugin(NOTE_STORE_SOCKET, name = "MemoryNoteStore")],
-    visibility = ["//apps:", "//tests:"],
 )

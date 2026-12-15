@@ -7,5 +7,4 @@ hb_apple_library(
     srcs = ["Private/SampleNotes.swift"],
     toolbox = "//features/notes:NoteTools",
     plugins = [plugin(STARTUP_JOB_SOCKET, name = "SampleNotes")],
-    visibility = ["//apps:", "//tests:"],
 )
