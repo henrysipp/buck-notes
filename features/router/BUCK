@@ -1,0 +1,10 @@
+# Only an app's generated assembly depends on this. Features send through //features/intents.
+apple_library(
+    name = "router",
+    module_name = "Router",
+    srcs = ["IntentRouter.swift"],
+    exported_deps = ["//features/intents:intents"],
+    preferred_linkage = "static",
+    swift_version = "6",
+    visibility = ["PUBLIC"],
+)

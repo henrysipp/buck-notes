@@ -1,12 +1,15 @@
-load("//build_defs:hb_defs.bzl", "hb_apple_library", "plugin", "toolbox")
-load("//sockets:sockets.bzl", "CREATE_NOTE_SOCKET", "DELETE_NOTE_SOCKET", "NOTE_STORE_SOCKET", "STARTUP_JOB_SOCKET")
+load("//build_defs:hb_defs.bzl", "hb_apple_library", "intent_handler", "plugin", "socket_libraries", "toolbox")
+load("//features/startup:sockets.bzl", "STARTUP_JOB_SOCKET")
+load(":sockets.bzl", "NOTE_STORE_SOCKET", "SOCKETS")
+
+socket_libraries(SOCKETS)
 
 toolbox(name = "NoteTools", sockets = [NOTE_STORE_SOCKET], visibility = ["PUBLIC"])
 
 hb_apple_library(
     name = "models",
     module_name = "Notes",
-    srcs = ["Public/Note.swift"],
+    srcs = ["Public/CreateNoteIntent.swift", "Public/DeleteNoteIntent.swift", "Public/Note.swift"],
     exported_deps = ["//features/text:text"],
     visibility = ["PUBLIC"],
 )
@@ -17,8 +20,8 @@ hb_apple_library(
     srcs = glob(["Private/**/*.swift"]),
     toolbox = ":NoteTools",
     plugins = [
-        plugin(CREATE_NOTE_SOCKET, name = "CreateNoteHandler"),
-        plugin(DELETE_NOTE_SOCKET, name = "DeleteNoteHandler"),
+        intent_handler(name = "CreateNoteHandler"),
+        intent_handler(name = "DeleteNoteHandler"),
         plugin(STARTUP_JOB_SOCKET, name = "PruneBlankNotes"),
     ],
     visibility = ["//apps:", "//tests:"],

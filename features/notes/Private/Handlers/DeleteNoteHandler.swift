@@ -1,8 +1,9 @@
 import Foundation
 import Intents
 import NoteTools
+import Notes
 
-public struct DeleteNoteHandler: DeleteNoteHandling {
+public struct DeleteNoteHandler: IntentHandler {
     private let tools: NoteTools
 
     public init(tools: NoteTools) { self.tools = tools }

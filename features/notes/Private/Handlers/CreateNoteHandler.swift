@@ -2,7 +2,7 @@ import Intents
 import NoteTools
 import Notes
 
-public struct CreateNoteHandler: CreateNoteHandling {
+public struct CreateNoteHandler: IntentHandler {
     private let tools: NoteTools
 
     public init(tools: NoteTools) { self.tools = tools }

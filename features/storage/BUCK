@@ -1,5 +1,5 @@
 load("//build_defs:hb_defs.bzl", "hb_apple_library", "plugin")
-load("//sockets:sockets.bzl", "NOTE_STORE_SOCKET")
+load("//features/notes:sockets.bzl", "NOTE_STORE_SOCKET")
 
 # An app links one of these. Features can't depend on either.
 

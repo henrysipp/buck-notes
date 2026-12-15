@@ -1,0 +1,9 @@
+# What features see: the protocol a handler conforms to and the one they send through.
+apple_library(
+    name = "intents",
+    module_name = "Intents",
+    srcs = glob(["*.swift"]),
+    preferred_linkage = "static",
+    swift_version = "6",
+    visibility = ["PUBLIC"],
+)

@@ -1,14 +1,10 @@
-load("//build_defs:socket_defs.bzl", "intent_socket", "socket")
+load("//build_defs:socket_defs.bzl", "socket")
 
 PACKAGE = "//tests/sockets"
 
-GREETING_SOCKET = socket("Greeting", package = PACKAGE)
-ECHO_SOCKET = socket("Echo", package = PACKAGE)
-FIRST_SOCKET = socket("First", package = PACKAGE)
-SECOND_SOCKET = socket("Second", package = PACKAGE)
+GREETING_SOCKET = socket("Greeting", PACKAGE)
+ECHO_SOCKET = socket("Echo", PACKAGE)
+FIRST_SOCKET = socket("First", PACKAGE)
+SECOND_SOCKET = socket("Second", PACKAGE)
 
-PING_SOCKET = intent_socket("Ping", package = PACKAGE)
-PONG_SOCKET = intent_socket("Pong", package = PACKAGE)
-
-PAIR_SOCKETS = [GREETING_SOCKET, ECHO_SOCKET, PING_SOCKET, PONG_SOCKET]
-CYCLE_SOCKETS = [FIRST_SOCKET, SECOND_SOCKET]
+SOCKETS = [GREETING_SOCKET, ECHO_SOCKET, FIRST_SOCKET, SECOND_SOCKET]

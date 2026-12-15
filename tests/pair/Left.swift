@@ -1,6 +1,7 @@
 import Intents
+import PairIntents
 
-public struct Receiver: PongHandling {
+public struct Receiver: IntentHandler {
     public init() {}
 
     public func handle(_ intent: PongIntent) {

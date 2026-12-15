@@ -31,10 +31,10 @@ struct NotesApp: App {
 final class NotesModel {
     private(set) var notes: [Note] = []
     var draft = ""
-    private let dispatcher: IntentDispatcher
+    private let dispatcher: any IntentDispatcher
     private let store: any NoteStore
 
-    init(dispatcher: IntentDispatcher, store: any NoteStore) {
+    init(dispatcher: any IntentDispatcher, store: any NoteStore) {
         self.dispatcher = dispatcher
         self.store = store
     }

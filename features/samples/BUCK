@@ -1,5 +1,5 @@
 load("//build_defs:hb_defs.bzl", "hb_apple_library", "plugin")
-load("//sockets:sockets.bzl", "STARTUP_JOB_SOCKET")
+load("//features/startup:sockets.bzl", "STARTUP_JOB_SOCKET")
 
 hb_apple_library(
     name = "samples",

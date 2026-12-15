@@ -1,23 +1,27 @@
-load("//build_defs:hb_defs.bzl", "hb_apple_library", "plugin", "toolbox")
-load("//tests/sockets:sockets.bzl", "ECHO_SOCKET", "GREETING_SOCKET", "PACKAGE", "PING_SOCKET", "PONG_SOCKET")
+load("//build_defs:hb_defs.bzl", "hb_apple_library", "intent_handler", "plugin", "toolbox")
+load("//tests/sockets:sockets.bzl", "ECHO_SOCKET", "GREETING_SOCKET")
 
 # A toolbox with no sockets still carries the dispatcher.
-toolbox(name = "PairTools", package = PACKAGE)
+toolbox(name = "PairTools")
 toolbox(name = "EchoTools", sockets = [GREETING_SOCKET])
+
+hb_apple_library(name = "PairIntents", srcs = ["Intents.swift"])
 
 hb_apple_library(
     name = "Left",
     srcs = ["Left.swift"],
-    plugins = [plugin(PONG_SOCKET, name = "Receiver")],
+    exported_deps = [":PairIntents"],
+    plugins = [intent_handler(name = "Receiver")],
     visibility = ["//tests:"],
 )
 
-# Extra is a second Ping handler for the ambiguous graph.
+# Extra is a second Ping handler for the graph that must fail at launch.
 [hb_apple_library(
     name = side,
     srcs = ["Right.swift"],
     toolbox = ":PairTools",
-    plugins = [plugin(PING_SOCKET, name = "Receiver")],
+    exported_deps = [":PairIntents"],
+    plugins = [intent_handler(name = "Receiver")],
     visibility = ["//tests:"],
 ) for side in ["Right", "Extra"]]
 

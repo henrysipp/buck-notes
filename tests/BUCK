@@ -1,6 +1,7 @@
 load("//build_defs:hb_defs.bzl", "app_graph", "hb_apple_library", "plugin", "toolbox")
-load("//sockets:sockets.bzl", "NOTE_STORE_SOCKET", "STARTUP_JOB_SOCKET")
-load("//tests/sockets:sockets.bzl", "CYCLE_SOCKETS", "FIRST_SOCKET", "PAIR_SOCKETS", "SECOND_SOCKET")
+load("//features/notes:sockets.bzl", "NOTE_STORE_SOCKET")
+load("//features/startup:sockets.bzl", "STARTUP_JOB_SOCKET")
+load("//tests/sockets:sockets.bzl", "FIRST_SOCKET", "SECOND_SOCKET")
 
 PAIR = ["//tests/pair:Left", "//tests/pair:source", "//tests/pair:repeater"]
 
@@ -41,15 +42,12 @@ hb_apple_library(
 
 # Test graphs
 
-app_graph(name = "pair", deps = PAIR + ["//tests/pair:Right"], sockets = PAIR_SOCKETS)
-app_graph(name = "missing_pair", deps = PAIR, sockets = PAIR_SOCKETS)
-app_graph(name = "duplicate_pair", deps = PAIR + ["//tests/pair:Right", "//tests/pair:Extra"], sockets = PAIR_SOCKETS)
+app_graph(name = "pair", deps = PAIR + ["//tests/pair:Right"])
+app_graph(name = "missing_pair", deps = PAIR)
+app_graph(name = "duplicate_pair", deps = PAIR + ["//tests/pair:Right", "//tests/pair:Extra"])
 
 # A constructor cycle must fail before Swift compilation.
-app_graph(name = "cycle", deps = [":cyclic_a", ":cyclic_b"], sockets = CYCLE_SOCKETS)
-
-# A plugin for a socket the app doesn't list is a mistake, not dead weight.
-app_graph(name = "stray", deps = PAIR + ["//tests/pair:Right", ":cyclic_a"], sockets = PAIR_SOCKETS)
+app_graph(name = "cycle", deps = [":cyclic_a", ":cyclic_b"])
 
 app_graph(name = "missing_storage", deps = ["//features/notes:notes"])
 
@@ -67,9 +65,10 @@ apple_binary(
     swift_version = "6",
 )
 
-apple_binary(
-    name = "ping",
+# Handlers are matched to intents at launch, so the two broken pairs build and then trap.
+[apple_binary(
+    name = name,
     srcs = ["demo/main.swift"],
-    deps = [":pair"],
+    deps = [":" + graph],
     swift_version = "6",
-)
+) for name, graph in [("ping", "pair"), ("ping_missing", "missing_pair"), ("ping_duplicate", "duplicate_pair")]]

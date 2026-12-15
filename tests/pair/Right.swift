@@ -1,7 +1,8 @@
 import Intents
+import PairIntents
 import PairTools
 
-public struct Receiver: PingHandling {
+public struct Receiver: IntentHandler {
     private let tools: PairTools
 
     public init(tools: PairTools) { self.tools = tools }
