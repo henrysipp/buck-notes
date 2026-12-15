@@ -1,5 +1,5 @@
 import Foundation
-import NoteStoreSocket
+import NoteStore
 import Notes
 
 /// Keeps every note in one JSON file under Application Support.

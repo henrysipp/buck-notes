@@ -18,16 +18,17 @@ You need Xcode with an iOS 18+ simulator, Python 3.9+, `zstd` and [mise](https:/
 | `make deps` | List the features linked into the app |
 | `make rust-deps` | Regenerate Buck targets after changing Rust dependencies |
 
-`VARIANT=preview` swaps the JSON file store for an in-memory one and adds sample notes.
+`VARIANT=preview` builds the app that links the in-memory store and the sample notes.
 
 ## What's in here
 
 | Path | Contents |
 | --- | --- |
 | [build_defs/toolchains](build_defs/toolchains/BUCK) | Apple, Swift and Rust toolchains that follow the SDK chosen with `-c notes.sdk=` |
-| [build_defs/wiring.bzl](build_defs/wiring.bzl) | `swift_protocol`, `socket`, `toolbox`, `intent`, `handles_intent`, `provides_socket`, `app_graph` and the app bundle rule |
-| [build_defs/resolve.bzl](build_defs/resolve.bzl) | Graph validation and provider ordering |
-| [build_defs/catalog.py](build_defs/catalog.py) | Finds intents and registrations with `buck2 uquery` before each build |
+| [build_defs/socket_defs.bzl](build_defs/socket_defs.bzl) | `socket` and `intent_socket`, which define the constants |
+| [build_defs/hb_defs.bzl](build_defs/hb_defs.bzl) | `hb_apple_library`, `plugin`, `toolbox`, `socket_libraries`, `app_graph` and the app bundle rule |
+| [build_defs/resolve.bzl](build_defs/resolve.bzl) | Graph validation and construction order |
+| [sockets](sockets/sockets.bzl) | The app's socket constants and their protocols |
 | [third_party/rust](third_party/rust/BUCK) | Crates resolved by Cargo and turned into Buck targets by Reindeer |
 | [features](features) | The notes app's modules |
 | [tests](tests/check.sh) | Checks, including graphs that must fail |
@@ -60,69 +61,117 @@ macOS, the simulator and physical devices each get their own [target platform](b
 
 ## Sockets
 
-A `swift_protocol` compiles one protocol into its own module. A `socket` names a dependency that the generated `Assembly` supplies.
+A socket is a point where an app decides what gets plugged in. Sockets are constants in [sockets/sockets.bzl](sockets/sockets.bzl), outside every feature.
 
 ```python
-swift_protocol(name = "NoteStore", src = "Public/NoteStore.swift", deps = [":models"])
-socket(name = "noteStore", contract = ":NoteStore")
+NOTE_STORE_SOCKET = socket("NoteStore", deps = ["//features/notes:models"])
+STARTUP_JOB_SOCKET = socket("StartupJob", many = True)
+
+CREATE_NOTE_SOCKET = intent_socket("CreateNote", body = String)
+DELETE_NOTE_SOCKET = intent_socket("DeleteNote", id = String)
+
+ALL_SOCKETS = [NOTE_STORE_SOCKET, STARTUP_JOB_SOCKET, CREATE_NOTE_SOCKET, DELETE_NOTE_SOCKET]
 ```
 
-Providers register beside their library, and `variants` limits a registration to the named app graphs. `multiple = True` on a socket collects every provider into an array, as in [startupJobs](features/startup/BUCK).
+`socket("NoteStore")` is the protocol in [sockets/NoteStore.swift](sockets/NoteStore.swift), built as the module `NoteStore`. A single socket takes exactly one plugin. A `many` socket collects every plugin into an array. [sockets/BUCK](sockets/BUCK) turns the list into one library per protocol with `socket_libraries(ALL_SOCKETS)`.
+
+## Plugins
+
+A plugin is a Swift type that fills a socket. A library lists its plugins:
 
 ```python
-provides_socket(
-    socket = "//features/notes:noteStore",
-    implementation = ":memory",
-    provider = "MemoryNoteStore",
-    variants = ["preview", "cli"],
+hb_apple_library(
+    name = "memory",
+    module_name = "MemoryStorage",
+    srcs = ["Private/MemoryNoteStore.swift"],
+    plugins = [plugin(NOTE_STORE_SOCKET, name = "MemoryNoteStore")],
+    visibility = ["//apps:", "//tests:"],
 )
 ```
+
+`hb_apple_library` wraps `apple_library`. It adds the socket's protocol to the library's dependencies and records the plugins on the target, so an app that depends on the library gets them. Plugins also carry through one `hb_apple_library` depending on another, but not through a plain `apple_library`.
+
+## Apps
+
+What an app links decides what fills each socket. [apps/BUCK](apps/BUCK):
+
+```python
+COMMON = ["//features/notes:notes"]
+
+app_graph(name = "production", deps = COMMON + ["//features/storage:file"])
+
+app_graph(name = "preview", deps = COMMON + [
+    "//features/samples:samples",
+    "//features/storage:memory",
+])
+```
+
+`app_graph` collects the plugins of its deps and generates an `Assembly` class with one property per socket. The production app never compiles or links the memory store, because it doesn't depend on it.
+
+These fail during analysis, before any Swift compiles:
+
+| Mistake | Error |
+| --- | --- |
+| No plugin for a single socket or an intent | `missing plugin for NOTE_STORE_SOCKET` |
+| Two plugins for a single socket or an intent | `two plugins for NOTE_STORE_SOCKET` |
+| Plugins whose toolboxes need each other's sockets | `construction cycle` |
+| A plugin for a socket the app doesn't list | `not one of this app's sockets` |
+| A plugin whose toolbox holds its own socket | `cannot take a toolbox containing its own socket` |
+
+An app checks against `ALL_SOCKETS` unless you pass `sockets = [...]`, as the [test graphs](tests/BUCK) do.
 
 ## Toolboxes
 
-A `toolbox` names the sockets a feature's code may use, and Buck generates a Swift struct with one property per socket.
+A `toolbox` names the sockets a library's plugins may use. Buck generates a Swift struct with one property per socket, plus the intent dispatcher.
 
 ```python
-toolbox(name = "NoteTools", sockets = [":noteStore"], visibility = ["PUBLIC"])
+toolbox(name = "NoteTools", sockets = [NOTE_STORE_SOCKET], visibility = ["PUBLIC"])
 
-provides_socket(
-    socket = "//features/startup:startupJobs",
-    implementation = ":maintenance",
-    provider = "PruneBlankNotes",
+hb_apple_library(
+    name = "notes",
+    module_name = "NoteFeature",
+    srcs = glob(["Private/**/*.swift"]),
     toolbox = ":NoteTools",
+    plugins = [
+        plugin(CREATE_NOTE_SOCKET, name = "CreateNoteHandler"),
+        plugin(DELETE_NOTE_SOCKET, name = "DeleteNoteHandler"),
+        plugin(STARTUP_JOB_SOCKET, name = "PruneBlankNotes"),
+    ],
 )
 ```
+
+Every plugin in a library with a toolbox takes `init(tools:)`. A plugin in a library without one takes `init()`.
 
 ```swift
 import NoteTools
+import StartupJob
 
 public struct PruneBlankNotes: StartupJob {
-    public init(tools: NoteTools) { store = tools.noteStore }
+    private let tools: NoteTools
+
+    public init(tools: NoteTools) { self.tools = tools }
 }
 ```
 
-A registration with a toolbox gets it as `tools:` in its initializer or `handle`. A registration without one takes no sockets, and depending on a socket or protocol directly only makes the type importable. The library depends on the toolbox target, which exports its sockets' protocols.
-
-The assembly builds each toolbox once, after the providers for all of its sockets. A registration needs every socket in its toolbox, so keep a provider's toolbox free of sockets that depend back on it. A provider also can't take a toolbox that contains its own socket.
-
-[apps/BUCK](apps/BUCK) creates one graph per variant. Buck filters registrations before creating dependencies, so the production app never compiles or links the memory store. A graph with a missing provider, two providers for a single socket or a constructor cycle fails during analysis, before any Swift compiles.
+The assembly builds each toolbox once, after the plugins for all of its sockets, and hands the same value to every plugin that names it. Toolboxes are `Sendable`, so socket protocols have to be too.
 
 ## Intents
 
-`intent(name = "CreateNote", fields = {"body": "String"})` generates a `CreateNoteIntent` struct and a `send` overload on `IntentDispatcher`. Senders depend on `//features:all` and need no dependency on the receiver.
+`intent_socket("CreateNote", body = String)` generates a `CreateNoteIntent` struct, a `CreateNoteHandling` protocol and a `send` overload on `IntentDispatcher`, all in the `Intents` module. The handler is the socket's one plugin. See [CreateNoteHandler.swift](features/notes/Private/Handlers/CreateNoteHandler.swift).
 
-```python
-handles_intent(
-    intent = ":CreateNote",
-    implementation = ":handlers",
-    handler = "CreateNoteHandler",
-    toolbox = ":NoteTools",
-)
+```swift
+public struct CreateNoteHandler: CreateNoteHandling {
+    private let tools: NoteTools
+
+    public init(tools: NoteTools) { self.tools = tools }
+
+    public func handle(_ intent: CreateNoteIntent) {
+        tools.noteStore.save(Note(body: intent.body))
+    }
+}
 ```
 
-The handler is a public static `handle` that takes the intent, the dispatcher and its toolbox if it has one. See [NoteHandlers.swift](features/notes/Private/NoteHandlers.swift). Each intent needs exactly one handler per variant.
-
-Recursive queries only work from the command line, so Make runs [catalog discovery](build_defs/catalog.py) first and writes the labels to `.build/intents.conf`. Run `make catalog` after changing intents or registrations if you call `.build/buck2` directly.
+Code sends with `tools.dispatcher.send(CreateNoteIntent(body: "..."))` and needs no dependency on the receiver. Handlers register with the dispatcher after everything else is built, so two handlers can send to each other without that being a cycle.
 
 To see the generated wiring:
 

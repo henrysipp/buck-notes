@@ -1,0 +1,4 @@
+load("//build_defs:hb_defs.bzl", "socket_libraries")
+load(":sockets.bzl", "ALL_SOCKETS")
+
+socket_libraries(ALL_SOCKETS)

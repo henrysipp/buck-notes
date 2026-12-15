@@ -6,7 +6,7 @@ VARIANT ?= production
 SIM ?= iPhone 18 Pro
 NOTE ?= Written from the command line
 APP := //apps:$(VARIANT)_ios
-.PHONY: help setup catalog build ios macos cli test deps rust-deps
+.PHONY: help setup build ios macos cli test deps rust-deps
 help:
 	@printf '%s\n' \
 		'make ios        Launch the notes app on the iPhone 18 Pro simulator' \
@@ -17,28 +17,26 @@ help:
 		'make deps       List the features linked into the app' \
 		'make rust-deps  Regenerate Buck targets for Rust dependencies' \
 		'Use VARIANT=preview for in-memory storage with sample notes'
-setup: catalog
-catalog: .build/apple/ready
-	@python3 build_defs/catalog.py
+setup: .build/apple/ready
 .build/apple/ready: .build/buck2 build_defs/prelude.sh
 	bash build_defs/prelude.sh
 .build/buck2:
 	bash build_defs/bootstrap.sh
-build: catalog
+build: setup
 	$(BUCK) build $(APP) --show-output
-ios: catalog
+ios: setup
 	@bundle=$$($(BUCK) build $(APP) --show-simple-output) && \
 	sim=$$(bash build_defs/simulator.sh "$(SIM)") && \
 	xcrun simctl install "$$sim" "$$bundle" && \
 	xcrun simctl launch --terminate-running-process "$$sim" dev.example.notes
-macos: catalog
+macos: setup
 	@bundle=$$($(BUCK) build -c notes.sdk=macosx //apps:$(VARIANT)_macos --show-simple-output) && \
 	open -n "$$bundle"
-cli: catalog
+cli: setup
 	$(BUCK) run -c notes.sdk=macosx //apps:cli_demo -- "$(NOTE)"
-test: catalog
+test: setup
 	mise exec -- bash tests/check.sh
-deps: catalog
+deps: setup
 	$(BUCK) cquery 'filter("^root//features/", deps(//apps:$(VARIANT)_app))'
 rust-deps:
 	mise exec '$(REINDEER)' -- reindeer -c third_party/rust/reindeer.toml buckify

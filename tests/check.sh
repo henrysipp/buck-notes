@@ -21,7 +21,7 @@ sim_text=$("$b" cquery //features/text:text_ffi)
 [[ "$mac_text" != "$sim_text" ]] || { echo "Mac and simulator share a Rust configuration"; exit 1; }
 
 "$b" run -c notes.sdk=macosx //tests:ping | grep -Fx pong
-echo "PASS Reciprocal dispatch and two named sockets sharing one protocol"
+echo "PASS Reciprocal dispatch and a plugin built from another socket"
 
 notes=$("$b" run -c notes.sdk=macosx //apps:cli_demo -- $'Call the plumber\nbefore Friday')
 [[ "$notes" == $'Call the plumber (5 words)\nGroceries (6 words)\nTrip ideas (10 words)' ]] || { echo "Unexpected notes: $notes"; exit 1; }
@@ -30,16 +30,15 @@ echo "PASS Command-line client seeds and creates notes through the assembly"
 tools=$("$b" build //tests:JobTools_source --show-simple-output)
 grep -Fq 'public let startupJobs: [any StartupJob]' "$tools"
 "$b" build //tests:JobTools
-echo "PASS Toolbox with a multiple socket compiles"
+echo "PASS Toolbox with a many socket compiles"
 
-expect_failure //tests:missing_pair 'missing handler for root//tests/pair:Ping'
-expect_failure //tests:duplicate_pair 'ambiguous handler for root//tests/pair:Ping'
-expect_failure //tests:missing_storage 'missing provider for root//features/notes:noteStore'
-expect_failure //tests:two_stores 'ambiguous provider for root//features/notes:noteStore'
-expect_failure //tests:cycle 'eager construction cycle'
-expect_failure //tests:protocol_as_socket 'Expected a socket: root//tests:First'
-expect_failure //tests:own_socket 'cannot take its own socket'
-expect_failure //tests:libraryAsContract 'SwiftProtocol'
+expect_failure //tests:missing_pair 'missing plugin for PING_SOCKET'
+expect_failure //tests:duplicate_pair 'two plugins for PING_SOCKET'
+expect_failure //tests:missing_storage 'missing plugin for NOTE_STORE_SOCKET'
+expect_failure //tests:two_stores 'two plugins for NOTE_STORE_SOCKET'
+expect_failure //tests:cycle 'construction cycle'
+expect_failure //tests:stray "not one of this app's sockets"
+expect_failure //tests:own_socket 'cannot take a toolbox containing its own socket FIRST_SOCKET'
 expect_failure //tests/bypass:bypass 'not visible'
 
 for variant in production preview; do
@@ -55,7 +54,8 @@ for variant in production preview; do
 
     assembly=$("$b" build "//apps:${variant}_source" --show-simple-output)
     grep -Fq "$provider()" "$assembly"
-    grep -Fq 'let noteTools = NoteTools(noteStore: noteStore)' "$assembly"
+    grep -Fq 'let noteTools = NoteTools(noteStore: noteStore, dispatcher: dispatcher)' "$assembly"
+    grep -Fq 'dispatcher.register(createNote: NoteFeature.CreateNoteHandler(tools: noteTools))' "$assembly"
     grep -Fq 'PruneBlankNotes(tools: noteTools)' "$assembly"
     deps=$("$b" cquery "filter('^root//features/', deps(//apps:${variant}_app))" | awk '{print $1}')
     grep -Fxq 'root//features/text:text_ffi' <<< "$deps"

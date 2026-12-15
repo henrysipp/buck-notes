@@ -24,4 +24,3 @@
   execution_platforms = prelude//platforms:default
 
 <?file:.build/apple/xcode.conf>
-<?file:.build/intents.conf>

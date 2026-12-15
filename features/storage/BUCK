@@ -1,37 +1,20 @@
-load("//build_defs:wiring.bzl", "provides_socket")
+load("//build_defs:hb_defs.bzl", "hb_apple_library", "plugin")
+load("//sockets:sockets.bzl", "NOTE_STORE_SOCKET")
 
-# Socket providers
+# An app links one of these. Features can't depend on either.
 
-provides_socket(
-    socket = "//features/notes:noteStore",
-    implementation = ":file",
-    provider = "FileNoteStore",
-    variants = ["production"],
-)
-
-provides_socket(
-    socket = "//features/notes:noteStore",
-    implementation = ":memory",
-    provider = "MemoryNoteStore",
-    variants = ["preview", "cli"],
-)
-
-# Libraries
-
-apple_library(
+hb_apple_library(
     name = "file",
     module_name = "FileStorage",
     srcs = ["Private/FileNoteStore.swift"],
-    exported_deps = ["//features/notes:noteStore"],
-    preferred_linkage = "static",
-    swift_version = "6",
+    plugins = [plugin(NOTE_STORE_SOCKET, name = "FileNoteStore")],
+    visibility = ["//apps:", "//tests:"],
 )
 
-apple_library(
+hb_apple_library(
     name = "memory",
     module_name = "MemoryStorage",
     srcs = ["Private/MemoryNoteStore.swift"],
-    exported_deps = ["//features/notes:noteStore"],
-    preferred_linkage = "static",
-    swift_version = "6",
+    plugins = [plugin(NOTE_STORE_SOCKET, name = "MemoryNoteStore")],
+    visibility = ["//apps:", "//tests:"],
 )

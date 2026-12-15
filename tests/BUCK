@@ -1,74 +1,62 @@
-load("//build_defs:wiring.bzl", "app_graph", "provides_socket", "socket", "swift_protocol", "toolbox")
+load("//build_defs:hb_defs.bzl", "app_graph", "hb_apple_library", "plugin", "toolbox")
+load("//sockets:sockets.bzl", "NOTE_STORE_SOCKET", "STARTUP_JOB_SOCKET")
+load("//tests/sockets:sockets.bzl", "CYCLE_SOCKETS", "FIRST_SOCKET", "PAIR_SOCKETS", "SECOND_SOCKET")
 
-NOTE_ROUTES = ["//features/notes:CreateNoteHandler", "//features/notes:DeleteNoteHandler"]
-
-# Protocols
-
-swift_protocol(name = "First", src = "Public/First.swift")
-swift_protocol(name = "Second", src = "Public/Second.swift")
-
-# Sockets
-
-socket(name = "first", contract = ":First")
-socket(name = "second", contract = ":Second")
+PAIR = ["//tests/pair:Left", "//tests/pair:source", "//tests/pair:repeater"]
 
 # Toolboxes
 
-toolbox(name = "FirstTools", sockets = [":first"])
-toolbox(name = "SecondTools", sockets = [":second"])
+toolbox(name = "FirstTools", sockets = [FIRST_SOCKET])
+toolbox(name = "SecondTools", sockets = [SECOND_SOCKET])
 
-# A multiple socket arrives as an array beside a single one.
-toolbox(name = "JobTools", sockets = ["//features/startup:startupJobs", "//features/notes:noteStore"])
+# A many socket arrives as an array beside a single one.
+toolbox(name = "JobTools", sockets = [STARTUP_JOB_SOCKET, NOTE_STORE_SOCKET])
 
-# Invalid socket. Its contract must be a Swift protocol.
-socket(name = "libraryAsContract", contract = ":cyclic")
+# Libraries
 
-# Socket providers
-
-provides_socket(
-    socket = ":first",
-    implementation = ":cyclic",
-    provider = "A",
+hb_apple_library(
+    name = "cyclic_a",
+    module_name = "CyclicA",
+    srcs = ["CyclicA.swift"],
     toolbox = ":SecondTools",
+    plugins = [plugin(FIRST_SOCKET, name = "A")],
 )
 
-provides_socket(
-    socket = ":second",
-    implementation = ":cyclic",
-    provider = "B",
+hb_apple_library(
+    name = "cyclic_b",
+    module_name = "CyclicB",
+    srcs = ["CyclicB.swift"],
     toolbox = ":FirstTools",
+    plugins = [plugin(SECOND_SOCKET, name = "B")],
 )
 
-# Invalid registration. A protocol alone cannot request injection.
-provides_socket(
-    name = "protocol_as_socket",
-    socket = ":First",
-    implementation = ":cyclic",
-    provider = "A",
-)
-
-# Invalid registration. A provider cannot be built from its own socket.
-provides_socket(
+# Invalid library. A plugin cannot be built from its own socket.
+hb_apple_library(
     name = "own_socket",
-    socket = ":first",
-    implementation = ":cyclic",
-    provider = "A",
+    module_name = "OwnSocket",
+    srcs = ["CyclicA.swift"],
     toolbox = ":FirstTools",
+    plugins = [plugin(FIRST_SOCKET, name = "A")],
 )
 
 # Test graphs
 
-app_graph(name = "missing_storage", registrations = NOTE_ROUTES)
+app_graph(name = "pair", deps = PAIR + ["//tests/pair:Right"], sockets = PAIR_SOCKETS)
+app_graph(name = "missing_pair", deps = PAIR, sockets = PAIR_SOCKETS)
+app_graph(name = "duplicate_pair", deps = PAIR + ["//tests/pair:Right", "//tests/pair:Extra"], sockets = PAIR_SOCKETS)
+
+# A constructor cycle must fail before Swift compilation.
+app_graph(name = "cycle", deps = [":cyclic_a", ":cyclic_b"], sockets = CYCLE_SOCKETS)
+
+# A plugin for a socket the app doesn't list is a mistake, not dead weight.
+app_graph(name = "stray", deps = PAIR + ["//tests/pair:Right", ":cyclic_a"], sockets = PAIR_SOCKETS)
+
+app_graph(name = "missing_storage", deps = ["//features/notes:notes"])
 
 app_graph(
     name = "two_stores",
-    registrations = ["//features/storage:FileNoteStore", "//features/storage:MemoryNoteStore"],
+    deps = ["//features/notes:notes", "//features/storage:file", "//features/storage:memory"],
 )
-
-[app_graph(name = variant, catalog = "//tests/pair") for variant in ["pair", "missing_pair", "duplicate_pair"]]
-
-# A constructor cycle must fail before Swift compilation.
-app_graph(name = "cycle", registrations = NOTE_ROUTES + ["//features/storage:MemoryNoteStore", ":A", ":B"])
 
 # Test binaries
 
@@ -83,15 +71,5 @@ apple_binary(
     name = "ping",
     srcs = ["demo/main.swift"],
     deps = [":pair"],
-    swift_version = "6",
-)
-
-# Libraries
-
-apple_library(
-    name = "cyclic",
-    srcs = ["Cyclic.swift"],
-    exported_deps = [":FirstTools", ":SecondTools", ":first", ":second"],
-    preferred_linkage = "static",
     swift_version = "6",
 )

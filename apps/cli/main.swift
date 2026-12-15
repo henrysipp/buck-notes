@@ -1,7 +1,7 @@
 import Composition
 import Intents
 import Notes
-import StartupJobSocket
+import StartupJob
 
 let graph = Assembly()
 await runStartupJobs(graph.startupJobs)

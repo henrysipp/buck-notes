@@ -1,37 +1,41 @@
-# Dispatch is lazy. Only socket constructors constrain initialization order.
-def resolve(intents, bindings):
-    handlers = {}
-    providers = {}
-    names = {"dispatcher": "Assembly.dispatcher"}
-    for b in bindings:
-        if b.kind == "handler":
-            if b.target in handlers:
-                fail("ambiguous handler for {}: {} and {}".format(b.target, handlers[b.target].id, b.id))
-            handlers[b.target] = b
-        else:
-            other = names.setdefault(b.target.name, b.target)
-            if other != b.target:
-                fail("conflicting socket names: {} and {}".format(other, b.target))
-            group = providers.setdefault(b.target, [])
-            if group and not b.socket.multiple:
-                fail("ambiguous provider for {}: {} and {}".format(b.target, group[0].id, b.id))
-            group.append(b)
-    for intent in intents:
-        if intent.id not in handlers:
-            fail("missing handler for " + str(intent.id))
-    if len(handlers) != len(intents):
-        fail("handler outside the selected intent catalog")
-    for b in bindings:
-        for socket in b.inputs:
-            if socket not in providers:
-                fail("missing provider for {} required by {}".format(socket, b.id))
+# NoteStore becomes NOTE_STORE_SOCKET, the name the BUCK files use.
+def constant(socket):
+    out = ""
+    for i, c in enumerate(socket["name"].elems()):
+        if i and c.isupper():
+            out += "_"
+        out += c.upper()
+    return out + "_SOCKET"
+
+def _needs(plugin):
+    return plugin.toolbox.sockets if plugin.toolbox else []
+
+# Intent plugins are built last and sending is lazy, so only toolboxes order construction.
+def resolve(sockets, plugins):
+    known = {s["id"]: s for s in sockets}
+    filled = {s["id"]: [] for s in sockets}
+    for p in sorted(plugins, key = lambda p: p.id):
+        id = p.socket["id"]
+        if id not in known:
+            fail("{} fills {}, which is not one of this app's sockets".format(p.id, constant(p.socket)))
+        if filled[id] and not known[id]["many"]:
+            fail("two plugins for {}: {} and {}".format(constant(p.socket), filled[id][0].id, p.id))
+        filled[id].append(p)
+        for need in _needs(p):
+            if need not in known:
+                fail("{} takes {}, which is not one of this app's sockets".format(p.id, need))
+    for s in sockets:
+        if not s["many"] and not filled[s["id"]]:
+            fail("missing plugin for {} ({})".format(constant(s), s["id"]))
+    pending = {s["id"]: s for s in sockets if s["kind"] == "socket"}
     ordered = []
-    for _ in range(len(providers)):
-        ready = [key for key, group in providers.items() if not any([s in providers for b in group for s in b.inputs])]
+    for _ in range(len(pending)):
+        ready = [id for id in pending if not any([need in pending for p in filled[id] for need in _needs(p)])]
         if not ready:
-            fail("eager construction cycle: " + str(providers.keys()))
-        for key in ready:
-            ordered.append(sorted(providers.pop(key), key = lambda b: str(b.id)))
-        if not providers:
+            fail("construction cycle: " + ", ".join([constant(s) for s in pending.values()]))
+        for id in ready:
+            ordered.append((pending.pop(id), filled[id]))
+        if not pending:
             break
+    handlers = [(s, filled[s["id"]][0]) for s in sockets if s["kind"] == "intent"]
     return ordered, handlers

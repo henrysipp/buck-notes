@@ -1,7 +1,12 @@
 import Intents
+import PairTools
 
-public enum Receiver {
-    public static func handle(_ intent: PingIntent, dispatcher: IntentDispatcher) {
-        dispatcher.send(PongIntent())
+public struct Receiver: PingHandling {
+    private let tools: PairTools
+
+    public init(tools: PairTools) { self.tools = tools }
+
+    public func handle(_ intent: PingIntent) {
+        tools.dispatcher.send(PongIntent())
     }
 }

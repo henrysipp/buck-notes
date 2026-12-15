@@ -1,5 +1,5 @@
 import Foundation
-import NoteStoreSocket
+import NoteStore
 import Notes
 
 public final class MemoryNoteStore: NoteStore, @unchecked Sendable {

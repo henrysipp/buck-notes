@@ -1,5 +1,0 @@
-load("//build_defs:wiring.bzl", "intent_catalog")
-
-# Intents
-
-intent_catalog()

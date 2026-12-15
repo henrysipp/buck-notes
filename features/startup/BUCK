@@ -1,9 +1,0 @@
-load("//build_defs:wiring.bzl", "socket", "swift_protocol")
-
-# Protocols
-
-swift_protocol(name = "StartupJob", src = "Public/StartupJob.swift")
-
-# Sockets
-
-socket(name = "startupJobs", contract = ":StartupJob", multiple = True)

@@ -1,16 +1,15 @@
-import NoteStoreSocket
 import NoteTools
 import Notes
-import StartupJobSocket
+import StartupJob
 
 public struct PruneBlankNotes: StartupJob {
-    private let store: any NoteStore
+    private let tools: NoteTools
 
-    public init(tools: NoteTools) { store = tools.noteStore }
+    public init(tools: NoteTools) { self.tools = tools }
 
     public func run() async {
-        for note in store.all() where note.isBlank {
-            store.delete(note.id)
+        for note in tools.noteStore.all() where note.isBlank {
+            tools.noteStore.delete(note.id)
         }
     }
 }

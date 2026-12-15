@@ -1,7 +1,9 @@
 import Intents
 
-public enum Receiver {
-    public static func handle(_ intent: PongIntent, dispatcher: IntentDispatcher) {
+public struct Receiver: PongHandling {
+    public init() {}
+
+    public func handle(_ intent: PongIntent) {
         print("pong")
     }
 }

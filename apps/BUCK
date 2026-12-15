@@ -1,16 +1,16 @@
-load("//build_defs:wiring.bzl", "app_graph", "client_bundle")
+load("//build_defs:hb_defs.bzl", "app_graph", "client_bundle")
 
 VARIANTS = ["production", "preview"]
-APP_DEPS = [
-    "//features/notes:NoteStore",
-    "//features/notes:models",
-    "//features/startup:StartupJob",
-]
+COMMON = ["//features/notes:notes"]
 
-# Assembly variants
+# What an app links decides what fills each socket.
 
-[app_graph(name = variant) for variant in VARIANTS]
-app_graph(name = "cli")
+app_graph(name = "production", deps = COMMON + ["//features/storage:file"])
+
+app_graph(name = "preview", deps = COMMON + [
+    "//features/samples:samples",
+    "//features/storage:memory",
+])
 
 # Binaries
 
@@ -18,7 +18,7 @@ app_graph(name = "cli")
     name = variant + "_app",
     module_name = "NotesApp",
     srcs = glob(["Sources/*.swift"]),
-    deps = [":" + variant] + APP_DEPS,
+    deps = [":" + variant],
     swift_compiler_flags = ["-parse-as-library"],
     swift_version = "6",
 ) for variant in VARIANTS]
@@ -26,7 +26,7 @@ app_graph(name = "cli")
 apple_binary(
     name = "cli_demo",
     srcs = ["cli/main.swift"],
-    deps = [":cli"] + APP_DEPS,
+    deps = [":preview"],
     swift_version = "6",
 )
 

@@ -1,22 +1,21 @@
 import Foundation
-import NoteStoreSocket
 import NoteTools
 import Notes
-import StartupJobSocket
+import StartupJob
 
 public struct SampleNotes: StartupJob {
-    private let store: any NoteStore
+    private let tools: NoteTools
 
-    public init(tools: NoteTools) { store = tools.noteStore }
+    public init(tools: NoteTools) { self.tools = tools }
 
     public func run() async {
-        guard store.all().isEmpty else { return }
+        guard tools.noteStore.all().isEmpty else { return }
         let bodies = [
             "Groceries\noat milk, coffee, two lemons",
             "Trip ideas\n\nLisbon in April or the coast in June",
         ]
         for (offset, body) in bodies.enumerated() {
-            store.save(Note(body: body, modified: Date(timeIntervalSinceNow: -60 * Double(offset))))
+            tools.noteStore.save(Note(body: body, modified: Date(timeIntervalSinceNow: -60 * Double(offset))))
         }
     }
 }

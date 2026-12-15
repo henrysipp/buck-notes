@@ -1,73 +1,25 @@
-load("//build_defs:wiring.bzl", "handles_intent", "intent", "provides_socket", "socket", "swift_protocol", "toolbox")
+load("//build_defs:hb_defs.bzl", "hb_apple_library", "plugin", "toolbox")
+load("//sockets:sockets.bzl", "CREATE_NOTE_SOCKET", "DELETE_NOTE_SOCKET", "NOTE_STORE_SOCKET", "STARTUP_JOB_SOCKET")
 
-# Protocols
+toolbox(name = "NoteTools", sockets = [NOTE_STORE_SOCKET], visibility = ["PUBLIC"])
 
-swift_protocol(name = "NoteStore", src = "Public/NoteStore.swift", deps = [":models"])
-
-# Sockets
-
-socket(name = "noteStore", contract = ":NoteStore")
-
-# Toolboxes
-
-toolbox(name = "NoteTools", sockets = [":noteStore"], visibility = ["PUBLIC"])
-
-# Intents
-
-intent(name = "CreateNote", fields = {"body": "String"})
-intent(name = "DeleteNote", fields = {"id": "String"})
-
-# Socket providers
-
-provides_socket(
-    socket = "//features/startup:startupJobs",
-    implementation = ":maintenance",
-    provider = "PruneBlankNotes",
-    toolbox = ":NoteTools",
-)
-
-# Intent handlers
-
-handles_intent(
-    intent = ":CreateNote",
-    implementation = ":handlers",
-    handler = "CreateNoteHandler",
-    toolbox = ":NoteTools",
-)
-
-handles_intent(
-    intent = ":DeleteNote",
-    implementation = ":handlers",
-    handler = "DeleteNoteHandler",
-    toolbox = ":NoteTools",
-)
-
-# Libraries
-
-apple_library(
+hb_apple_library(
     name = "models",
     module_name = "Notes",
     srcs = ["Public/Note.swift"],
     exported_deps = ["//features/text:text"],
-    preferred_linkage = "static",
-    swift_version = "6",
     visibility = ["PUBLIC"],
 )
 
-apple_library(
-    name = "handlers",
-    module_name = "NoteHandlers",
-    srcs = ["Private/NoteHandlers.swift"],
-    exported_deps = [":NoteTools", "//features:all"],
-    preferred_linkage = "static",
-    swift_version = "6",
-)
-
-apple_library(
-    name = "maintenance",
-    module_name = "NoteMaintenance",
-    srcs = ["Private/PruneBlankNotes.swift"],
-    exported_deps = [":NoteTools", "//features/startup:startupJobs"],
-    preferred_linkage = "static",
-    swift_version = "6",
+hb_apple_library(
+    name = "notes",
+    module_name = "NoteFeature",
+    srcs = glob(["Private/**/*.swift"]),
+    toolbox = ":NoteTools",
+    plugins = [
+        plugin(CREATE_NOTE_SOCKET, name = "CreateNoteHandler"),
+        plugin(DELETE_NOTE_SOCKET, name = "DeleteNoteHandler"),
+        plugin(STARTUP_JOB_SOCKET, name = "PruneBlankNotes"),
+    ],
+    visibility = ["//apps:", "//tests:"],
 )

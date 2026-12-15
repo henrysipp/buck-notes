@@ -1,8 +1,8 @@
 import Composition
 import Intents
-import NoteStoreSocket
+import NoteStore
 import Notes
-import StartupJobSocket
+import StartupJob
 import SwiftUI
 
 @main

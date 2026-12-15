@@ -1,44 +1,39 @@
-load("//build_defs:wiring.bzl", "handles_intent", "intent", "intent_catalog")
+load("//build_defs:hb_defs.bzl", "hb_apple_library", "plugin", "toolbox")
+load("//tests/sockets:sockets.bzl", "ECHO_SOCKET", "GREETING_SOCKET", "PACKAGE", "PING_SOCKET", "PONG_SOCKET")
 
-# Intents
+# A toolbox with no sockets still carries the dispatcher.
+toolbox(name = "PairTools", package = PACKAGE)
+toolbox(name = "EchoTools", sockets = [GREETING_SOCKET])
 
-intent(name = "Ping")
-intent(name = "Pong")
-intent_catalog()
-
-# Intent handlers
-
-handles_intent(
-    name = "left_handler",
-    intent = ":Pong",
-    implementation = ":Left",
-    handler = "Receiver",
+hb_apple_library(
+    name = "Left",
+    srcs = ["Left.swift"],
+    plugins = [plugin(PONG_SOCKET, name = "Receiver")],
+    visibility = ["//tests:"],
 )
 
-handles_intent(
-    name = "right_handler",
-    intent = ":Ping",
-    implementation = ":Right",
-    handler = "Receiver",
-    variants = ["pair", "duplicate_pair"],
-)
-
-# Exercise ambiguous discovery without changing the working pair.
-handles_intent(
-    name = "extra_handler",
-    intent = ":Ping",
-    implementation = ":Right",
-    handler = "Receiver",
-    variants = ["duplicate_pair"],
-)
-
-# Libraries
-
-[apple_library(
+# Extra is a second Ping handler for the ambiguous graph.
+[hb_apple_library(
     name = side,
-    module_name = side,
-    srcs = [side + ".swift"],
-    exported_deps = [":all"],
-    preferred_linkage = "static",
-    swift_version = "6",
-) for side in ["Left", "Right"]]
+    srcs = ["Right.swift"],
+    toolbox = ":PairTools",
+    plugins = [plugin(PING_SOCKET, name = "Receiver")],
+    visibility = ["//tests:"],
+) for side in ["Right", "Extra"]]
+
+hb_apple_library(
+    name = "source",
+    module_name = "GreetingSource",
+    srcs = ["Original.swift"],
+    plugins = [plugin(GREETING_SOCKET, name = "Original")],
+    visibility = ["//tests:"],
+)
+
+hb_apple_library(
+    name = "repeater",
+    module_name = "GreetingRepeater",
+    srcs = ["Repeater.swift"],
+    toolbox = ":EchoTools",
+    plugins = [plugin(ECHO_SOCKET, name = "Repeater")],
+    visibility = ["//tests:"],
+)
