@@ -1,0 +1,8 @@
+# Libraries
+
+apple_library(
+    name = "bypass",
+    srcs = ["Bypass.swift"],
+    deps = ["//features/storage:file"],
+    preferred_linkage = "static",
+)

@@ -1,0 +1,12 @@
+# Configuration settings
+
+[config_setting(
+    name = flag + "_enabled",
+    values = {"notes." + flag: "true"},
+    visibility = ["PUBLIC"],
+) for flag in [
+    "swift_library_evolution",
+    "swift_enable_testing",
+    "swift_dynamic_replacement_override",
+    "hot_code_reload",
+]]

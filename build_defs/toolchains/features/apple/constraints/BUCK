@@ -1,0 +1,13 @@
+# Constraints
+
+[constraint(
+    name = flag,
+    values = ["enabled", "disabled"],
+    default = "disabled",
+    visibility = ["PUBLIC"],
+) for flag in [
+    "swift_enable_testing",
+    "swift_dynamic_replacement",
+    "hot_reload",
+    "native_oso_scrubber",
+]]

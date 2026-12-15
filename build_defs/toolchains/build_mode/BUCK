@@ -1,0 +1,8 @@
+# Constraints
+
+constraint(
+    name = "arvr_mode",
+    values = ["enabled", "disabled"],
+    default = "disabled",
+    visibility = ["PUBLIC"],
+)

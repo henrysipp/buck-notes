@@ -1,0 +1,24 @@
+third_party_dir = "."
+vendor = false
+cargo_env = ["CARGO_PKG_VERSION", "CARGO_PKG_VERSION_PATCH", "CARGO_PKG_NAME"]
+
+[platform.macos-arm64]
+target = "aarch64-apple-darwin"
+execution-platform = true
+
+[platform.ios-sim-arm64]
+target = "aarch64-apple-ios-sim"
+execution-platform = false
+
+[platform.ios-arm64]
+target = "aarch64-apple-ios"
+execution-platform = false
+
+[buck]
+rust_library = "cargo.rust_library"
+rust_binary = "cargo.rust_binary"
+buildscript_genrule = "buildscript_run"
+buckfile_imports = """
+load("@prelude//rust:cargo_buildscript.bzl", "buildscript_run")
+load("@prelude//rust:cargo_package.bzl", "cargo")
+"""

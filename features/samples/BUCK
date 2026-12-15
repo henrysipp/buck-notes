@@ -1,0 +1,21 @@
+load("//build_defs:wiring.bzl", "provides_socket")
+
+# Socket providers
+
+provides_socket(
+    socket = "//features/startup:startupJobs",
+    implementation = ":samples",
+    provider = "SampleNotes",
+    variants = ["preview", "cli"],
+)
+
+# Libraries
+
+apple_library(
+    name = "samples",
+    module_name = "SampleData",
+    srcs = ["Private/SampleNotes.swift"],
+    exported_deps = ["//features/notes:noteStore", "//features/startup:startupJobs"],
+    preferred_linkage = "static",
+    swift_version = "6",
+)

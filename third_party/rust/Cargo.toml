@@ -1,0 +1,11 @@
+[package]
+name = "notes-dependencies"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+unicode-segmentation = "1.12.0"

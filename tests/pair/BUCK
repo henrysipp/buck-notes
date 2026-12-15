@@ -1,0 +1,44 @@
+load("//build_defs:wiring.bzl", "handles_intent", "intent", "intent_catalog")
+
+# Intents
+
+intent(name = "Ping")
+intent(name = "Pong")
+intent_catalog()
+
+# Intent handlers
+
+handles_intent(
+    name = "left_handler",
+    intent = ":Pong",
+    implementation = ":Left",
+    handler = "Receiver",
+)
+
+handles_intent(
+    name = "right_handler",
+    intent = ":Ping",
+    implementation = ":Right",
+    handler = "Receiver",
+    variants = ["pair", "duplicate_pair"],
+)
+
+# Exercise ambiguous discovery without changing the working pair.
+handles_intent(
+    name = "extra_handler",
+    intent = ":Ping",
+    implementation = ":Right",
+    handler = "Receiver",
+    variants = ["duplicate_pair"],
+)
+
+# Libraries
+
+[apple_library(
+    name = side,
+    module_name = side,
+    srcs = [side + ".swift"],
+    exported_deps = [":all"],
+    preferred_linkage = "static",
+    swift_version = "6",
+) for side in ["Left", "Right"]]

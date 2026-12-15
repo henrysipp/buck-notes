@@ -1,0 +1,10 @@
+load("@prelude//rust:cargo_package.bzl", "set_reindeer_platforms")
+
+set_reindeer_platforms(select({
+    "prelude//cfg/exec_platform/marker:is_exec_platform[true]": "macos-arm64",
+    "DEFAULT": {
+        "iphoneos": "ios-arm64",
+        "iphonesimulator": "ios-sim-arm64",
+        "macosx": "macos-arm64",
+    }[read_root_config("notes", "sdk", "iphonesimulator")],
+}))

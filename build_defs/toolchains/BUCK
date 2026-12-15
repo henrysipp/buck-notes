@@ -1,0 +1,45 @@
+load(":apple.bzl", "local_apple")
+load("@prelude//toolchains:cxx.bzl", "system_cxx_toolchain")
+load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
+load("@prelude//toolchains:python.bzl", "remote_python_toolchain", "system_python_bootstrap_toolchain")
+load("@prelude//toolchains:rust.bzl", "system_rust_toolchain")
+
+SDK = read_root_config("notes", "sdk", "iphonesimulator")
+SDK_PATH = read_root_config("notes", SDK)
+MAC_PATH = read_root_config("notes", "macosx")
+EXEC = "prelude//cfg/exec_platform/marker:is_exec_platform[true]"
+
+# Toolchains
+
+# Register the prelude tools directly so Rust can follow the Apple SDK.
+system_cxx_toolchain(name = "cxx", visibility = ["PUBLIC"])
+system_genrule_toolchain(name = "genrule", visibility = ["PUBLIC"])
+system_python_bootstrap_toolchain(name = "python_bootstrap", visibility = ["PUBLIC"])
+remote_python_toolchain(name = "python", bootstrap = False, visibility = ["PUBLIC"])
+
+system_rust_toolchain(
+    name = "rust",
+    default_edition = "2024",
+    nightly_features = False,
+    # Build scripts and procedural macros always execute on the Mac.
+    rustc_target_triple = select({
+        "prelude//cfg/exec_platform/marker:is_exec_platform[true]": "aarch64-apple-darwin",
+        "DEFAULT": {
+            "iphoneos": "aarch64-apple-ios",
+            "iphonesimulator": "aarch64-apple-ios-sim",
+            "macosx": "aarch64-apple-darwin",
+        }[SDK],
+    }),
+    visibility = ["PUBLIC"],
+)
+
+# The library rule requires the three Xcode metadata toolchain labels as well.
+[local_apple(
+    name = "apple-" + suffix,
+    # Compiler plugins execute on macOS even when their consumer targets iOS.
+    sdk = select({EXEC: "macosx", "DEFAULT": SDK}),
+    platform = select({EXEC: MAC_PATH.split("/Developer/SDKs/")[0], "DEFAULT": SDK_PATH.split("/Developer/SDKs/")[0]}),
+    path = select({EXEC: MAC_PATH, "DEFAULT": SDK_PATH}),
+    version = read_root_config("notes", "xcode_version"),
+    visibility = ["PUBLIC"],
+) for suffix in ["default", "xctoolchain", "xctoolchain-full", "xctoolchain-bundle-id"]]

@@ -1,0 +1,27 @@
+[cells]
+  root = .
+  prelude = .build/apple/prelude
+  toolchains = build_defs/toolchains
+  none = none
+
+[cell_aliases]
+  config = toolchains
+  ovr_config = prelude
+  fbcode = none
+  fbsource = none
+  fbcode_macros = none
+  buck = none
+
+[external_cells]
+  prelude = disabled
+
+[parser]
+  target_platform_detector_spec = target:root//...->root//build_defs:target \
+    target:prelude//...->prelude//platforms:default \
+    target:toolchains//...->prelude//platforms:default
+
+[build]
+  execution_platforms = prelude//platforms:default
+
+<?file:.build/apple/xcode.conf>
+<?file:.build/intents.conf>

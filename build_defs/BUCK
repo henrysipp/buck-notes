@@ -1,0 +1,32 @@
+# Constraints
+
+# Keep the host toolchain for archiving and give each SDK its own outputs.
+constraint_setting(name = "sdk")
+constraint_value(name = "iphonesimulator", constraint_setting = ":sdk")
+constraint_value(name = "iphoneos", constraint_setting = ":sdk")
+
+# Platforms
+
+platform(
+    name = "simulator",
+    deps = ["prelude//platforms:default"],
+    constraint_values = [":iphonesimulator"],
+)
+
+platform(
+    name = "device",
+    deps = ["prelude//platforms:default"],
+    constraint_values = [":iphoneos"],
+)
+
+# Configuration aliases
+
+configuration_alias(
+    name = "target",
+    actual = {
+        "iphoneos": ":device",
+        "iphonesimulator": ":simulator",
+        "macosx": "prelude//platforms:default",
+    }[read_root_config("notes", "sdk", "iphonesimulator")],
+    visibility = ["PUBLIC"],
+)

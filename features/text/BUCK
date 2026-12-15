@@ -1,0 +1,19 @@
+# Libraries
+
+rust_library(
+    name = "text_ffi",
+    srcs = ["Private/lib.rs"],
+    deps = ["//third_party/rust:unicode-segmentation"],
+    preferred_linkage = "static",
+)
+
+apple_library(
+    name = "text",
+    module_name = "NoteText",
+    srcs = ["Public/NoteText.swift"],
+    internal_bridging_header = "Private/NoteText.h",
+    deps = [":text_ffi"],
+    preferred_linkage = "static",
+    swift_version = "6",
+    visibility = ["root//features/notes:", "root//tests:"],
+)

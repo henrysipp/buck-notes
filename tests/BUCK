@@ -1,0 +1,78 @@
+load("//build_defs:wiring.bzl", "app_graph", "provides_socket", "socket", "swift_protocol")
+
+NOTE_ROUTES = ["//features/notes:CreateNoteHandler", "//features/notes:DeleteNoteHandler"]
+
+# Protocols
+
+swift_protocol(name = "First", src = "Public/First.swift")
+swift_protocol(name = "Second", src = "Public/Second.swift")
+
+# Sockets
+
+socket(name = "first", contract = ":First")
+socket(name = "second", contract = ":Second")
+
+# Invalid socket. Its contract must be a Swift protocol.
+socket(name = "libraryAsContract", contract = ":cyclic")
+
+# Socket providers
+
+provides_socket(
+    socket = ":first",
+    implementation = ":cyclic",
+    provider = "A",
+)
+
+provides_socket(
+    socket = ":second",
+    implementation = ":cyclic",
+    provider = "B",
+)
+
+# Invalid registration. A protocol alone cannot request injection.
+provides_socket(
+    name = "protocol_as_socket",
+    socket = ":First",
+    implementation = ":cyclic",
+    provider = "A",
+)
+
+# Test graphs
+
+app_graph(name = "missing_storage", registrations = NOTE_ROUTES)
+
+app_graph(
+    name = "two_stores",
+    registrations = ["//features/storage:FileNoteStore", "//features/storage:MemoryNoteStore"],
+)
+
+[app_graph(name = variant, catalog = "//tests/pair") for variant in ["pair", "missing_pair", "duplicate_pair"]]
+
+# A constructor cycle must fail before Swift compilation.
+app_graph(name = "cycle", registrations = NOTE_ROUTES + ["//features/storage:MemoryNoteStore", ":A", ":B"])
+
+# Test binaries
+
+apple_binary(
+    name = "text",
+    srcs = ["text/main.swift"],
+    deps = ["//features/text:text"],
+    swift_version = "6",
+)
+
+apple_binary(
+    name = "ping",
+    srcs = ["demo/main.swift"],
+    deps = [":pair"],
+    swift_version = "6",
+)
+
+# Libraries
+
+apple_library(
+    name = "cyclic",
+    srcs = ["Cyclic.swift"],
+    exported_deps = [":first", ":second"],
+    preferred_linkage = "static",
+    swift_version = "6",
+)

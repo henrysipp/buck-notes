@@ -1,0 +1,7 @@
+# Configuration settings
+
+[config_setting(
+    name = v,
+    constraint_values = ["prelude//os/constraints:os[" + v + "]"],
+    visibility = ["PUBLIC"],
+) for v in ["macos", "windows", "linux"]]

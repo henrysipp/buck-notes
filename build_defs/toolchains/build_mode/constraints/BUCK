@@ -1,0 +1,8 @@
+# Constraints
+
+constraint(
+    name = "distributed-thin-lto",
+    values = ["enabled", "disabled"],
+    default = "disabled",
+    visibility = ["PUBLIC"],
+)

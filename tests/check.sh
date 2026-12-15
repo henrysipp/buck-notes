@@ -1,0 +1,59 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+b=.build/buck2
+
+expect_failure() {
+    if log=$("$b" build "$1" 2>&1); then
+        echo "Unexpected success $1"; exit 1
+    fi
+    grep -Fq "$2" <<< "$log" || { echo "$log"; exit 1; }
+    echo "PASS $1 rejected as expected ($2)"
+}
+
+"$b" run -c notes.sdk=macosx //tests:text
+"$b" build //tests:text
+echo "PASS Rust-backed library builds for macOS and the simulator"
+
+# Switching SDKs must keep the two sets of Rust libraries in separate outputs.
+mac_text=$("$b" cquery -c notes.sdk=macosx //features/text:text_ffi)
+sim_text=$("$b" cquery //features/text:text_ffi)
+[[ "$mac_text" != "$sim_text" ]] || { echo "Mac and simulator share a Rust configuration"; exit 1; }
+
+"$b" run -c notes.sdk=macosx //tests:ping | grep -Fx pong
+echo "PASS Reciprocal dispatch and two named sockets sharing one protocol"
+
+notes=$("$b" run -c notes.sdk=macosx //apps:cli_demo -- $'Call the plumber\nbefore Friday')
+[[ "$notes" == $'Call the plumber (5 words)\nGroceries (6 words)\nTrip ideas (10 words)' ]] || { echo "Unexpected notes: $notes"; exit 1; }
+echo "PASS Command-line client seeds and creates notes through the assembly"
+
+expect_failure //tests:missing_pair 'missing handler for root//tests/pair:Ping'
+expect_failure //tests:duplicate_pair 'ambiguous handler for root//tests/pair:Ping'
+expect_failure //tests:missing_storage 'missing provider for root//features/notes:noteStore'
+expect_failure //tests:two_stores 'ambiguous provider for root//features/notes:noteStore'
+expect_failure //tests:cycle 'eager construction cycle'
+expect_failure //tests:protocol_as_socket 'Expected a socket: root//tests:First'
+expect_failure //tests:libraryAsContract 'SwiftProtocol'
+expect_failure //tests/bypass:bypass 'not visible'
+
+for variant in production preview; do
+    provider=FileNoteStore; other=memory
+    if [[ "$variant" == preview ]]; then provider=MemoryNoteStore; other=file; fi
+
+    mac=$("$b" build -c notes.sdk=macosx "//apps:${variant}_macos" --show-simple-output)
+    executable=$(plutil -extract CFBundleExecutable raw "$mac/Contents/Info.plist")
+    [[ -x "$mac/Contents/MacOS/$executable" ]]
+
+    bundle=$("$b" build "//apps:${variant}_ios" --show-simple-output)
+    [[ -x "$bundle/Notes" && -s "$bundle/Info.plist" ]]
+
+    assembly=$("$b" build "//apps:${variant}_source" --show-simple-output)
+    grep -Fq "$provider()" "$assembly"
+    grep -Fq 'PruneBlankNotes(noteStore: noteStore)' "$assembly"
+    deps=$("$b" cquery "filter('^root//features/', deps(//apps:${variant}_app))" | awk '{print $1}')
+    grep -Fxq 'root//features/text:text_ffi' <<< "$deps"
+    if grep -Fxq "root//features/storage:$other" <<< "$deps"; then
+        echo "The $variant app links the other store"; exit 1
+    fi
+    echo "PASS $variant bundles and injection"
+done

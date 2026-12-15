@@ -1,0 +1,2 @@
+[tools]
+rust = { version = "1.100.1", profile = "minimal", targets = "aarch64-apple-ios-sim", components = "rustfmt,clippy" }

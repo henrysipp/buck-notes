@@ -1,0 +1,37 @@
+load("//build_defs:wiring.bzl", "provides_socket")
+
+# Socket providers
+
+provides_socket(
+    socket = "//features/notes:noteStore",
+    implementation = ":file",
+    provider = "FileNoteStore",
+    variants = ["production"],
+)
+
+provides_socket(
+    socket = "//features/notes:noteStore",
+    implementation = ":memory",
+    provider = "MemoryNoteStore",
+    variants = ["preview", "cli"],
+)
+
+# Libraries
+
+apple_library(
+    name = "file",
+    module_name = "FileStorage",
+    srcs = ["Private/FileNoteStore.swift"],
+    exported_deps = ["//features/notes:noteStore"],
+    preferred_linkage = "static",
+    swift_version = "6",
+)
+
+apple_library(
+    name = "memory",
+    module_name = "MemoryStorage",
+    srcs = ["Private/MemoryNoteStore.swift"],
+    exported_deps = ["//features/notes:noteStore"],
+    preferred_linkage = "static",
+    swift_version = "6",
+)

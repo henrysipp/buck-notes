@@ -1,0 +1,7 @@
+# Configuration settings
+
+[config_setting(
+    name = v,
+    constraint_values = ["prelude//cpu/constraints:cpu[" + v + "]"],
+    visibility = ["PUBLIC"],
+) for v in ["arm64", "riscv64", "x86_64"]]

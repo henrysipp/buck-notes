@@ -1,0 +1,40 @@
+load("//build_defs:wiring.bzl", "app_graph", "client_bundle")
+
+VARIANTS = ["production", "preview"]
+APP_DEPS = [
+    "//features/notes:NoteStore",
+    "//features/notes:models",
+    "//features/startup:StartupJob",
+]
+
+# Assembly variants
+
+[app_graph(name = variant) for variant in VARIANTS]
+app_graph(name = "cli")
+
+# Binaries
+
+[apple_binary(
+    name = variant + "_app",
+    module_name = "NotesApp",
+    srcs = glob(["Sources/*.swift"]),
+    deps = [":" + variant] + APP_DEPS,
+    swift_compiler_flags = ["-parse-as-library"],
+    swift_version = "6",
+) for variant in VARIANTS]
+
+apple_binary(
+    name = "cli_demo",
+    srcs = ["cli/main.swift"],
+    deps = [":cli"] + APP_DEPS,
+    swift_version = "6",
+)
+
+# Bundles
+
+[client_bundle(
+    name = variant + "_" + platform,
+    binary = ":" + variant + "_app",
+    platform = platform,
+    plist = platform + "/Info.plist",
+) for variant in VARIANTS for platform in ["ios", "macos"]]

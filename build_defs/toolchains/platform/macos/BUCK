@@ -1,0 +1,7 @@
+# Platforms
+
+platform(
+    name = "base",
+    constraint_values = ["prelude//os/constraints:os[macos]", "prelude//cpu/constraints:cpu[arm64]"],
+    visibility = ["PUBLIC"],
+)
