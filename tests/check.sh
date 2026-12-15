@@ -27,6 +27,11 @@ notes=$("$b" run -c notes.sdk=macosx //apps:cli_demo -- $'Call the plumber\nbefo
 [[ "$notes" == $'Call the plumber (5 words)\nGroceries (6 words)\nTrip ideas (10 words)' ]] || { echo "Unexpected notes: $notes"; exit 1; }
 echo "PASS Command-line client seeds and creates notes through the assembly"
 
+tools=$("$b" build //tests:JobTools_source --show-simple-output)
+grep -Fq 'public let startupJobs: [any StartupJob]' "$tools"
+"$b" build //tests:JobTools
+echo "PASS Toolbox with a multiple socket compiles"
+
 expect_failure //tests:missing_pair 'missing handler for root//tests/pair:Ping'
 expect_failure //tests:duplicate_pair 'ambiguous handler for root//tests/pair:Ping'
 expect_failure //tests:missing_storage 'missing provider for root//features/notes:noteStore'

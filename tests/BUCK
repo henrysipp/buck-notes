@@ -17,6 +17,9 @@ socket(name = "second", contract = ":Second")
 toolbox(name = "FirstTools", sockets = [":first"])
 toolbox(name = "SecondTools", sockets = [":second"])
 
+# A multiple socket arrives as an array beside a single one.
+toolbox(name = "JobTools", sockets = ["//features/startup:startupJobs", "//features/notes:noteStore"])
+
 # Invalid socket. Its contract must be a Swift protocol.
 socket(name = "libraryAsContract", contract = ":cyclic")
 
