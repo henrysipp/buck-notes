@@ -1,6 +1,5 @@
 import Foundation
-import NoteStore
-import Notes
+import NotesInterface
 
 /// Keeps every note in one JSON file under Application Support.
 public final class FileNoteStore: NoteStore, @unchecked Sendable {

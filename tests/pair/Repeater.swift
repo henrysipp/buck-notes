@@ -1,5 +1,4 @@
-import Echo
-import Greeting
+import SocketsInterface
 
 public struct Repeater: Echo {
     public let text: String

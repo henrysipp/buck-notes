@@ -1,4 +1,9 @@
-load("//build_defs:hb_defs.bzl", "socket_libraries")
-load(":sockets.bzl", "SOCKETS")
+load("//build_defs:hb_defs.bzl", "hb_interface", "single")
+load(":sockets.bzl", "ECHO_SOCKET", "FIRST_SOCKET", "GREETING_SOCKET", "SECOND_SOCKET")
 
-socket_libraries(SOCKETS)
+hb_interface(sockets = {
+    GREETING_SOCKET: single("Greeting"),
+    ECHO_SOCKET: single("Echo"),
+    FIRST_SOCKET: single("First"),
+    SECOND_SOCKET: single("Second"),
+})

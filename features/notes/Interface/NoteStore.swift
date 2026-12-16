@@ -1,5 +1,4 @@
 import Foundation
-import Notes
 
 public protocol NoteStore: Sendable {
     /// Newest first.

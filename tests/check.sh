@@ -50,6 +50,7 @@ expect_failure //tests:duplicate_pair 'two handlers for PING_INTENT'
 expect_failure //tests:missing_storage 'missing plugin for NOTE_STORE_SOCKET'
 expect_failure //tests:two_stores 'two plugins for NOTE_STORE_SOCKET'
 expect_failure //tests:cycle 'construction cycle'
+expect_failure //tests:undefined_socket '//tests/sockets:Third is not defined by //tests/sockets:interface'
 expect_failure //tests:own_socket 'cannot take a toolbox containing its own socket FIRST_SOCKET'
 
 for variant in production preview; do

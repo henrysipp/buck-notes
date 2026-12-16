@@ -1,16 +1,15 @@
-load("//build_defs:hb_defs.bzl", "hb_apple_library", "intent_handler", "intent_library", "plugin", "socket_libraries")
+load("//build_defs:hb_defs.bzl", "hb_apple_library", "hb_interface", "intent_handler", "plugin", "single")
 load("//features/startup:sockets.bzl", "STARTUP_JOB_SOCKET")
-load(":sockets.bzl", "CREATE_NOTE_INTENT", "DELETE_NOTE_INTENT", "INTENTS", "NOTE_STORE_SOCKET", "SOCKETS")
+load(":sockets.bzl", "CREATE_NOTE_INTENT", "DELETE_NOTE_INTENT", "NOTE_STORE_SOCKET")
 
-socket_libraries(SOCKETS)
-
-intent_library(INTENTS)
-
-hb_apple_library(
-    name = "models",
-    module_name = "Notes",
-    srcs = ["Public/Note.swift"],
-    exported_deps = ["//features/text:text"],
+# What other features depend on: the socket protocols, the intents and the types they mention.
+hb_interface(
+    sockets = {NOTE_STORE_SOCKET: single("NoteStore")},
+    intents = {
+        CREATE_NOTE_INTENT: "CreateNoteIntent",
+        DELETE_NOTE_INTENT: "DeleteNoteIntent",
+    },
+    deps = ["//features/text:text"],
 )
 
 hb_apple_library(

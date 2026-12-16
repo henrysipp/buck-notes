@@ -1,10 +1,4 @@
-load("//build_defs:socket_defs.bzl", "socket")
-
-PACKAGE = "//tests/sockets"
-
-GREETING_SOCKET = socket("Greeting", PACKAGE)
-ECHO_SOCKET = socket("Echo", PACKAGE)
-FIRST_SOCKET = socket("First", PACKAGE)
-SECOND_SOCKET = socket("Second", PACKAGE)
-
-SOCKETS = [GREETING_SOCKET, ECHO_SOCKET, FIRST_SOCKET, SECOND_SOCKET]
+GREETING_SOCKET = "//tests/sockets:Greeting"
+ECHO_SOCKET = "//tests/sockets:Echo"
+FIRST_SOCKET = "//tests/sockets:First"
+SECOND_SOCKET = "//tests/sockets:Second"

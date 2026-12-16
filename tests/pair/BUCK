@@ -1,13 +1,12 @@
-load("//build_defs:hb_defs.bzl", "hb_apple_library", "intent_handler", "intent_library", "plugin")
+load("//build_defs:hb_defs.bzl", "hb_apple_library", "hb_interface", "intent_handler", "plugin")
 load("//tests/sockets:sockets.bzl", "ECHO_SOCKET", "GREETING_SOCKET")
-load(":intents.bzl", "INTENTS", "PING_INTENT", "PONG_INTENT")
+load(":intents.bzl", "PING_INTENT", "PONG_INTENT")
 
-intent_library(INTENTS)
+hb_interface(intents = {PING_INTENT: "PingIntent", PONG_INTENT: "PongIntent"})
 
 hb_apple_library(
     name = "Left",
     srcs = ["Left.swift"],
-    exported_deps = [":PairIntents"],
     plugins = [intent_handler(PONG_INTENT, name = "Receiver")],
 )
 
@@ -17,7 +16,6 @@ hb_apple_library(
     name = side,
     srcs = ["Right.swift"],
     sockets = [],
-    exported_deps = [":PairIntents"],
     plugins = [intent_handler(PING_INTENT, name = "Receiver")],
 ) for side in ["Right", "Extra"]]
 

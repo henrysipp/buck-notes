@@ -1,8 +1,6 @@
 import Foundation
 import Intents
-import NoteStore
-import NotesIntents
-import Notes
+import NotesInterface
 
 public struct DeleteNoteHandler: IntentHandler {
     private let tools: Tools

@@ -1,5 +1,5 @@
 import Composition
-import PairIntents
+import PairInterface
 
 let assembly = Assembly()
 precondition(assembly.greeting.text == "hello")

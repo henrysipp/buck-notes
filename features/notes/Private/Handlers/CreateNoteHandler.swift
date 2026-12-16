@@ -1,7 +1,5 @@
 import Intents
-import NoteStore
-import NotesIntents
-import Notes
+import NotesInterface
 import os
 
 public struct CreateNoteHandler: IntentHandler {

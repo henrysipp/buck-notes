@@ -1,9 +1,7 @@
 import Composition
 import Intents
-import NoteStore
-import Notes
-import NotesIntents
-import StartupJob
+import NotesInterface
+import StartupInterface
 import SwiftUI
 
 @main

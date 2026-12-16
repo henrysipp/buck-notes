@@ -1,4 +1,4 @@
-import Greeting
+import SocketsInterface
 
 public struct Original: Greeting {
     public let text = "hello"

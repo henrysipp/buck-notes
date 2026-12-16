@@ -1,5 +1,5 @@
 import Intents
-import PairIntents
+import PairInterface
 
 public struct Receiver: IntentHandler {
     public init() {}

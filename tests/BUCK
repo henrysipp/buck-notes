@@ -40,6 +40,14 @@ hb_apple_library(
     plugins = [plugin(FIRST_SOCKET, name = "A")],
 )
 
+# Invalid library. An id that no interface maps must fail before Swift compilation.
+hb_apple_library(
+    name = "undefined_socket",
+    module_name = "UndefinedSocket",
+    srcs = ["JobReader.swift"],
+    sockets = ["//tests/sockets:Third"],
+)
+
 # Test graphs
 
 app_graph(name = "pair", deps = PAIR + ["//tests/pair:Right"], subsystem = "dev.example.notes.tests")

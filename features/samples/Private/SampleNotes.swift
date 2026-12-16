@@ -1,7 +1,6 @@
 import Foundation
-import NoteStore
-import Notes
-import StartupJob
+import NotesInterface
+import StartupInterface
 
 public struct SampleNotes: StartupJob {
     private let tools: Tools

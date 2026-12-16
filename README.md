@@ -25,8 +25,7 @@ You need Xcode with an iOS 18+ simulator, Python 3.9+, `zstd` and [mise](https:/
 | Path | Contents |
 | --- | --- |
 | [build_defs/toolchains](build_defs/toolchains/BUCK) | Apple, Swift and Rust toolchains that follow the SDK chosen with `-c notes.sdk=` |
-| [build_defs/socket_defs.bzl](build_defs/socket_defs.bzl) | `socket` and `intent`, which define the constants |
-| [build_defs/hb_defs.bzl](build_defs/hb_defs.bzl) | `hb_apple_library`, `plugin`, `intent_handler`, `socket_libraries`, `intent_library`, `app_graph` and the app bundle rule |
+| [build_defs/hb_defs.bzl](build_defs/hb_defs.bzl) | `hb_interface`, `hb_apple_library`, `plugin`, `intent_handler`, `app_graph` and the app bundle rule |
 | [build_defs/resolve.bzl](build_defs/resolve.bzl) | Graph validation |
 | [features/toolbox](features/toolbox/Toolbox.swift) | `Toolbox` and `Lazy`, the value every feature is handed |
 | [features/intents](features/intents/BUCK) | The `IntentHandler`, `IntentDispatcher` and `IntentPlugging` protocols features use |
@@ -62,17 +61,31 @@ macOS, the simulator and physical devices each get their own [target platform](b
 
 ## Sockets
 
-A socket is a point where an app decides what gets plugged in. Each feature defines its sockets as constants in a `sockets.bzl` beside its BUCK file. [features/notes/sockets.bzl](features/notes/sockets.bzl):
+A socket is a point where an app decides what gets plugged in. Each feature names its sockets and intents as id constants in a `sockets.bzl` beside its BUCK file. [features/notes/sockets.bzl](features/notes/sockets.bzl):
 
 ```python
-NOTE_STORE_SOCKET = socket("NoteStore", "//features/notes", deps = ["//features/notes:models"])
+NOTE_STORE_SOCKET = "//features/notes:NoteStore"
 
-SOCKETS = [NOTE_STORE_SOCKET]
+CREATE_NOTE_INTENT = "//features/notes:CreateNoteIntent"
+DELETE_NOTE_INTENT = "//features/notes:DeleteNoteIntent"
 ```
 
-The feature's BUCK file calls `socket_libraries(SOCKETS)`, which builds one library per protocol from `Public/<name>.swift`. Here that is `//features/notes:NoteStore` from [Public/NoteStore.swift](features/notes/Public/NoteStore.swift). A single socket takes exactly one plugin. A `many` socket, like [STARTUP_JOB_SOCKET](features/startup/sockets.bzl), collects every plugin into an array.
+The feature's BUCK file says what each id is. [features/notes/BUCK](features/notes/BUCK):
 
-The folder that defines a socket owns it. Other features load the constant from there: `load("//features/notes:sockets.bzl", "NOTE_STORE_SOCKET")`.
+```python
+hb_interface(
+    sockets = {NOTE_STORE_SOCKET: single("NoteStore")},
+    intents = {
+        CREATE_NOTE_INTENT: "CreateNoteIntent",
+        DELETE_NOTE_INTENT: "DeleteNoteIntent",
+    },
+    deps = ["//features/text:text"],
+)
+```
+
+`hb_interface` builds the package's `Interface/` folder as one module, here `NotesInterface` at `//features/notes:interface`. It holds the socket protocols, the intent structs and the types they mention, like [Note](features/notes/Interface/Note.swift). `single("NoteStore")` is a socket that takes exactly one plugin of that protocol. `many("StartupJob")`, as in [features/startup](features/startup/BUCK), collects every plugin into an array.
+
+The folder that defines a socket owns it. Other features load the id from there, `load("//features/notes:sockets.bzl", "NOTE_STORE_SOCKET")`, and using it adds a dependency on that folder's interface and nothing else from the feature. An id that the interface doesn't map fails the build with `is not defined by //features/notes:interface`.
 
 ## Plugins
 
@@ -87,7 +100,7 @@ hb_apple_library(
 )
 ```
 
-`hb_apple_library` wraps `apple_library`. It adds the socket's protocol to the library's dependencies, generates a function that builds the plugin, here `MemoryStorage.noteStore()`, and records the plugins on the target so `app_graph` can check them. Plugins also carry through one `hb_apple_library` depending on another, but not through a plain `apple_library`.
+`hb_apple_library` wraps `apple_library`. It adds the socket's interface to the library's dependencies, generates a function that builds the plugin, here `MemoryStorage.noteStore()`, and records the plugins on the target so `app_graph` can check them. Plugins also carry through one `hb_apple_library` depending on another, but not through a plain `apple_library`.
 
 ## Toolboxes
 
@@ -111,10 +124,9 @@ Buck writes `NoteFeature_Generated.swift` into the library's own module:
 
 ```swift
 @_exported import Intents
-@_exported import NoteStore
-@_exported import NotesIntents
+@_exported import NotesInterface
 @_exported import Toolkit
-import StartupJob
+import StartupInterface
 
 public struct Sockets: Sendable {
     private let _noteStore: Lazy<any NoteStore>
@@ -204,20 +216,11 @@ The production app never compiles or links the memory store, because it doesn't 
 
 ## Intents
 
-An intent is a plain Swift struct in a feature's `Public/Intents/` folder, such as [CreateNoteIntent](features/notes/Public/Intents/CreateNoteIntent.swift). The feature's `sockets.bzl` has a constant for each one:
-
-```python
-CREATE_NOTE_INTENT = intent("CreateNoteIntent", "//features/notes")
-DELETE_NOTE_INTENT = intent("DeleteNoteIntent", "//features/notes")
-
-INTENTS = [CREATE_NOTE_INTENT, DELETE_NOTE_INTENT]
-```
-
-The feature's BUCK file calls `intent_library(INTENTS)`, which builds them as one library with no dependencies, here `//features/notes:NotesIntents`. An intent's fields are plain values and ids, so a sender doesn't pull in the feature's models.
+An intent is a plain Swift struct in a feature's `Interface/` folder, such as [CreateNoteIntent](features/notes/Interface/CreateNoteIntent.swift). The feature's `sockets.bzl` has an id for each one, and its `hb_interface` maps the id to the struct. An app that links the interface needs a handler for each of its intents.
 
 A handler is a type that conforms to `IntentHandler`, listed with `intent_handler(CREATE_NOTE_INTENT, name = "CreateNoteHandler")`. The generated `plugHandlers` only compiles if the handler's `Intent` is the one BUCK names.
 
-Code sends with `tools.dispatcher.send(CreateNoteIntent(body: "..."))`. A sender depends on the intents library and never on the handler.
+Code sends with `tools.dispatcher.send(CreateNoteIntent(body: "..."))`. A sender depends on the feature's interface and never on the handler.
 
 - [features/intents](features/intents/BUCK) has the `IntentHandler`, `IntentDispatcher` and `IntentPlugging` protocols. This is all a feature sees.
 - [features/router](features/router/IntentRouter.swift) has `IntentRouter`, which keeps one handler per intent type and builds it the first time the intent is sent. Only an app's assembly depends on it.

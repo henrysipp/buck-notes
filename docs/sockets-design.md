@@ -22,28 +22,31 @@ Buck declares what each feature reads and offers, and Swift code creates the dep
 
 Stays:
 
-- `socket()` constants in each feature's `sockets.bzl`, and `socket_libraries(SOCKETS)`.
+- Socket and intent constants in each feature's `sockets.bzl`. They are plain ids, and the feature's `hb_interface` says which Swift type each one is.
 - `plugins = [...]` on `hb_apple_library`, with `plugin(SOCKET, name = ...)` and `intent_handler(...)`.
 - `app_graph` for the checks in `resolve.bzl` and the generated per-app `Assembly.swift`.
 
 Goes:
 
 - `toolbox(name, sockets = [...])` as its own target. The library lists its sockets directly.
+- `socket_libraries`, `intent_library` and the `deps` on a socket definition. One interface module per feature replaces them.
 
 ## BUCK
 
 ```python
 # features/notes/sockets.bzl
-NOTE_STORE_SOCKET = socket("NoteStore", "//features/notes", deps = ["//features/notes:models"])
-CREATE_NOTE_INTENT = intent("CreateNoteIntent", "//features/notes")
-DELETE_NOTE_INTENT = intent("DeleteNoteIntent", "//features/notes")
-INTENTS = [CREATE_NOTE_INTENT, DELETE_NOTE_INTENT]
+NOTE_STORE_SOCKET = "//features/notes:NoteStore"
+CREATE_NOTE_INTENT = "//features/notes:CreateNoteIntent"
+DELETE_NOTE_INTENT = "//features/notes:DeleteNoteIntent"
 ```
 
 ```python
 # features/notes/BUCK
-socket_libraries(SOCKETS)
-intent_library(INTENTS)    # Public/Intents/*.swift as //features/notes:NotesIntents
+hb_interface(              # Interface/**/*.swift as //features/notes:interface, module NotesInterface
+    sockets = {NOTE_STORE_SOCKET: single("NoteStore")},
+    intents = {CREATE_NOTE_INTENT: "CreateNoteIntent", DELETE_NOTE_INTENT: "DeleteNoteIntent"},
+    deps = ["//features/text:text"],
+)
 
 hb_apple_library(
     name = "notes",
@@ -134,7 +137,7 @@ public func startupJobs(tools: Tools) -> [any StartupJob] {
 }
 ```
 
-Intent structs and socket protocols stay handwritten in `Public/`.
+Intent structs and socket protocols stay handwritten in `Interface/`.
 
 ## The assembly
 
@@ -225,11 +228,13 @@ A sender calls `tools.dispatcher.send(CreateNoteIntent(body: draft))` and never 
 - A query for who handles an intent.
 - A Swift check that BUCK is right, because the generated `plug(CreateNoteIntent.self) { CreateNoteHandler(...) }` only compiles if the handler's `Intent` matches.
 
-### Intents build as one library per feature
+### Intents build into the feature's interface
 
-`intent_library(INTENTS)` builds a feature's intent structs from `Public/Intents/` as one module with no dependencies, such as `NotesIntents`. A sender depends on that and not on the feature's models. It's one library per feature and not one per intent, because an intent has no providers to isolate and a feature's intents tend to be sent together.
+A feature's intent structs live in `Interface/` and build into the same module as its socket protocols and models, such as `NotesInterface`. A sender depends on that module and never on the feature's implementation.
 
-An intent's fields are plain values and ids. A model type like `Note` in an intent would pull the models library back in.
+The interface is what other features may depend on, so it holds only protocols, intents and the types in their signatures. A type a socket protocol mentions has to live there or in a lower module, because the implementation depends on the interface and not the other way around.
+
+Reading one socket links the whole interface. An app that links it needs a handler for each of its intents, and a single socket only needs a plugin if some library the app links reads or fills it.
 
 ### Intents don't return values
 
@@ -257,9 +262,10 @@ The message composer wants every attachment composer the app links.
 
 ```python
 # features/composer/sockets.bzl
-ATTACHMENT_COMPOSER_SOCKET = socket("AttachmentComposer", "//features/composer", many = True)
+ATTACHMENT_COMPOSER_SOCKET = "//features/composer:AttachmentComposer"
 
 # features/composer/BUCK
+hb_interface(sockets = {ATTACHMENT_COMPOSER_SOCKET: many("AttachmentComposer")})
 hb_apple_library(name = "composer", sockets = [ATTACHMENT_COMPOSER_SOCKET], ...)
 
 # features/files/BUCK

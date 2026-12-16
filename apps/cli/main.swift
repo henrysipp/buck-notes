@@ -1,7 +1,6 @@
 import Composition
-import Notes
-import NotesIntents
-import StartupJob
+import NotesInterface
+import StartupInterface
 
 let graph = Assembly()
 await runStartupJobs(graph.startupJobs)

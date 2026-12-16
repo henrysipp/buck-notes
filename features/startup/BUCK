@@ -1,4 +1,4 @@
-load("//build_defs:hb_defs.bzl", "socket_libraries")
-load(":sockets.bzl", "SOCKETS")
+load("//build_defs:hb_defs.bzl", "hb_interface", "many")
+load(":sockets.bzl", "STARTUP_JOB_SOCKET")
 
-socket_libraries(SOCKETS)
+hb_interface(sockets = {STARTUP_JOB_SOCKET: many("StartupJob")})

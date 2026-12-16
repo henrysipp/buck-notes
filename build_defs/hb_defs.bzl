@@ -4,14 +4,9 @@ INTENTS = "//features/intents:intents"
 ROUTER = "//features/router:router"
 TOOLBOX = "//features/toolbox:toolbox"
 
-# What an app can learn from a dependency: the sockets and intents it knows and the plugins it offers.
-GraphInfo = provider(fields = ["sockets", "plugins", "intents"])
-
-def _wire(socket):
-    return json.encode({key: getattr(socket, key) for key in ["id", "name", "prop", "protocol", "module", "many"]})
-
-def _wire_intent(intent):
-    return json.encode({key: getattr(intent, key) for key in ["id", "name", "module"]})
+# What an app can learn from a dependency: the sockets and intents its interfaces define,
+# the sockets its libraries read or fill, and the plugins they offer.
+GraphInfo = provider(fields = ["defined", "sockets", "plugins", "intents"])
 
 def _lower(name):
     return name[:1].lower() + name[1:]
@@ -21,61 +16,83 @@ def _swift_library(name, **kwargs):
     native.apple_library(name = name, preferred_linkage = "static", swift_version = "6", **kwargs)
 
 def _collect(deps):
+    defined = {}
     sockets = {}
     plugins = {}
     intents = {}
     for dep in deps:
         info = dep.get(GraphInfo)
         if info:
+            defined.update(info.defined)
             sockets.update(info.sockets)
             plugins.update(info.plugins)
             intents.update(info.intents)
-    return sockets, plugins, intents
+    return defined, sockets, plugins, intents
 
-# Sockets
+# Interfaces
 
-def _sockets(ctx):
-    sockets = {json.decode(s)["id"]: json.decode(s) for s in ctx.attrs.sockets}
-    return ctx.attrs.implementation.providers + [GraphInfo(sockets = sockets, plugins = {}, intents = {})]
+# A socket or intent id is "<package>:<Name>", a constant in the package's sockets.bzl.
+# The package's interface target says what Swift type it is.
+def interface_of(id):
+    return id.split(":")[0] + ":interface"
 
-_sockets_rule = rule(impl = _sockets, attrs = {
+def _find(known, id):
+    if id not in known:
+        fail("{} is not defined by {}".format(id, interface_of(id)))
+    return known[id]
+
+# Exactly one plugin fills the socket.
+def single(protocol):
+    return struct(protocol = protocol, many = False)
+
+# Every plugin is collected into an array.
+def many(protocol):
+    return struct(protocol = protocol, many = True)
+
+def _interface(ctx):
+    defined = {json.decode(s)["id"]: json.decode(s) for s in ctx.attrs.sockets}
+    intents = {json.decode(i)["id"]: json.decode(i) for i in ctx.attrs.intents}
+    return ctx.attrs.implementation.providers + [GraphInfo(defined = defined, sockets = {}, plugins = {}, intents = intents)]
+
+_interface_rule = rule(impl = _interface, attrs = {
     "implementation": attrs.dep(),
     "sockets": attrs.list(attrs.string()),
-})
-
-# One library per protocol in Public/.
-def socket_libraries(sockets):
-    package = "//" + package_name()
-    for s in sockets:
-        if s.package != package:
-            fail("{} is not defined in {}".format(s.id, package))
-        _swift_library(name = s.name + "_swift", module_name = s.module, srcs = ["Public/" + s.name + ".swift"], exported_deps = s.deps)
-        _sockets_rule(name = s.name, implementation = ":" + s.name + "_swift", sockets = [_wire(s)])
-
-# Intents
-
-def _intents(ctx):
-    intents = {json.decode(i)["id"]: json.decode(i) for i in ctx.attrs.intents}
-    return ctx.attrs.implementation.providers + [GraphInfo(sockets = {}, plugins = {}, intents = intents)]
-
-_intents_rule = rule(impl = _intents, attrs = {
-    "implementation": attrs.dep(),
     "intents": attrs.list(attrs.string()),
 })
 
-# One library for the package's intent structs in Public/Intents/. An app that links it
-# needs a handler for each of them.
-def intent_library(intents):
+# The package's Interface/ folder as one module, <Folder>Interface. `sockets` maps each socket
+# id to `single` or `many` of its protocol, and `intents` maps each intent id to its struct.
+# An app that links it needs a handler for each intent.
+def hb_interface(sockets = {}, intents = {}, srcs = None, module_name = None, deps = []):
     package = "//" + package_name()
-    module = intents[0].module
-    for i in intents:
-        if i.package != package or i.module != module:
-            fail("{} does not belong to {}:{}".format(i.id, package, module))
-    _swift_library(name = module + "_swift", module_name = module, srcs = ["Public/Intents/" + i.name + ".swift" for i in intents])
-    _intents_rule(name = module, implementation = ":" + module + "_swift", intents = [_wire_intent(i) for i in intents])
+    folder = package.split("/")[-1]
+    module = module_name or folder[:1].upper() + folder[1:] + "Interface"
+    for id in sockets.keys() + intents.keys():
+        if not id.startswith(package + ":"):
+            fail("{} is not defined in {}".format(id, package))
+    _swift_library(
+        name = "interface_swift",
+        module_name = module,
+        srcs = native.glob(["Interface/**/*.swift"]) if srcs == None else srcs,
+        exported_deps = deps,
+    )
+    _interface_rule(
+        name = "interface",
+        implementation = ":interface_swift",
+        sockets = [json.encode({
+            "id": id,
+            "name": id.split(":")[1],
+            "prop": _lower(id.split(":")[1]) + ("s" if s.many else ""),
+            "protocol": s.protocol,
+            "module": module,
+            "many": s.many,
+        }) for id, s in sockets.items()],
+        intents = [json.encode({"id": id, "name": id.split(":")[1], "type": t, "module": module}) for id, t in intents.items()],
+    )
 
 # Libraries
 
+# `socket` and `intent` are ids.
 def plugin(socket, name):
     return struct(socket = socket, intent = None, name = name)
 
@@ -89,7 +106,8 @@ def _type(socket):
 
 # <Module>_Generated.swift, compiled into the library's own module.
 def _generated(ctx):
-    reads = [json.decode(s) for s in ctx.attrs.sockets]
+    defined, _, _, intents = _collect(ctx.attrs.interfaces)
+    reads = [_find(defined, id) for id in ctx.attrs.sockets]
     tools = ctx.attrs.tools
     param = "tools: Tools" if tools else ""
     arg = "tools: tools" if tools else ""
@@ -97,9 +115,9 @@ def _generated(ctx):
     offers = {}
     for wired, intent, symbol in ctx.attrs.plugins:
         if intent:
-            handlers.append(struct(intent = json.decode(intent), symbol = symbol))
+            handlers.append(struct(intent = _find(intents, intent), symbol = symbol))
             continue
-        socket = json.decode(wired)
+        socket = _find(defined, wired)
         offers.setdefault(socket["prop"], struct(socket = socket, symbols = [])).symbols.append(symbol)
 
     # Feature code sees what it reads without importing it again.
@@ -125,7 +143,7 @@ def _generated(ctx):
     if handlers:
         params = ["into router: some IntentPlugging"] + ([param] if tools else [])
         lines.extend(["", "public func plugHandlers(" + ", ".join(params) + ") {"])
-        lines.extend(["    router.plug({}.self) {{ {}({}) }}".format(h.intent["name"], h.symbol, arg) for h in handlers])
+        lines.extend(["    router.plug({}.self) {{ {}({}) }}".format(h.intent["type"], h.symbol, arg) for h in handlers])
         lines.append("}")
 
     for prop in sorted(offers):
@@ -146,17 +164,18 @@ _generated_rule = rule(impl = _generated, attrs = {
     "tools": attrs.bool(),
     "sockets": attrs.list(attrs.string()),
     "plugins": attrs.list(attrs.tuple(attrs.string(), attrs.string(), attrs.string())),
+    "interfaces": attrs.list(attrs.dep()),
 })
 
 def _library(ctx):
     impl = ctx.attrs.implementation
-    sockets, plugins, intents = _collect(ctx.attrs.deps)
-    reads = [json.decode(s) for s in ctx.attrs.sockets]
+    defined, sockets, plugins, intents = _collect(ctx.attrs.deps)
+    reads = [_find(defined, id) for id in ctx.attrs.sockets]
     needs = [s["id"] for s in reads]
     for s in reads:
         sockets[s["id"]] = s
     for wired, intent, symbol in ctx.attrs.plugins:
-        socket = json.decode(wired) if wired else None
+        socket = _find(defined, wired) if wired else None
         if socket:
             sockets[socket["id"]] = socket
             if socket["id"] in needs:
@@ -165,12 +184,12 @@ def _library(ctx):
         plugins[id] = struct(
             id = id,
             socket = socket,
-            intent = json.decode(intent) if intent else None,
+            intent = _find(intents, intent) if intent else None,
             needs = needs,
             module = ctx.attrs.module,
             tools = ctx.attrs.tools,
         )
-    return impl.providers + [GraphInfo(sockets = sockets, plugins = plugins, intents = intents)]
+    return impl.providers + [GraphInfo(defined = defined, sockets = sockets, plugins = plugins, intents = intents)]
 
 _library_rule = rule(impl = _library, attrs = {
     "implementation": attrs.dep(),
@@ -181,7 +200,7 @@ _library_rule = rule(impl = _library, attrs = {
     "deps": attrs.list(attrs.dep()),
 })
 
-# `sockets` lists what the library reads. Buck generates a `Sockets` struct with one lazy
+# `sockets` lists the ids of what the library reads. Buck generates a `Sockets` struct with one lazy
 # property per socket and `Tools = Toolbox<Sockets>`, and every plugin takes `init(tools:)`.
 # Pass `sockets = []` for tools with only the logger and dispatcher. Without `sockets`
 # there is no `Tools` and plugins take `init()`.
@@ -191,25 +210,26 @@ _library_rule = rule(impl = _library, attrs = {
 def hb_apple_library(name, plugins = [], sockets = None, srcs = [], deps = [], exported_deps = [], **kwargs):
     tools = sockets != None
     reads = sockets or []
+    interfaces = {interface_of(id): True for id in reads}
     wired = {dep: True for dep in exported_deps}
     for p in plugins:
-        wired[p.socket.library if p.socket else INTENTS] = True
+        interfaces[interface_of(p.socket or p.intent)] = True
         if p.intent:
-            wired[p.intent.library] = True
-    for s in reads:
-        wired[s.library] = True
+            wired[INTENTS] = True
+    wired.update(interfaces)
     if tools:
         wired[TOOLBOX] = True
     kwargs.setdefault("module_name", name)
     srcs = list(srcs)
-    entries = [(_wire(p.socket) if p.socket else "", _wire_intent(p.intent) if p.intent else "", p.name) for p in plugins]
+    entries = [(p.socket or "", p.intent or "", p.name) for p in plugins]
     if tools or plugins:
         _generated_rule(
             name = name + "_generated",
             module = kwargs["module_name"],
             tools = tools,
-            sockets = [_wire(s) for s in reads],
+            sockets = reads,
             plugins = entries,
+            interfaces = interfaces.keys(),
         )
         srcs.append(":" + name + "_generated")
     _swift_library(name = name + "_swift", srcs = srcs, deps = deps, exported_deps = wired.keys(), **kwargs)
@@ -219,7 +239,7 @@ def hb_apple_library(name, plugins = [], sockets = None, srcs = [], deps = [], e
         module = kwargs["module_name"],
         tools = tools,
         plugins = entries,
-        sockets = [_wire(s) for s in reads],
+        sockets = reads,
         deps = deps + wired.keys(),
     )
 
@@ -245,7 +265,7 @@ def _tools(plugin, known, names, setup):
 
 # Assembly.swift. Every socket is one Lazy that all of its readers share.
 def _assembly(ctx):
-    known, offered, intents = _collect(ctx.attrs.deps)
+    _, known, offered, intents = _collect(ctx.attrs.deps)
     sockets = [known[id] for id in sorted(known)]
     ordered, handlers = resolve(sockets, offered.values(), intents.values())
     imports = {m: True for m in ["Intents", "Router", "Toolkit", "os"]}

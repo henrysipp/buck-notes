@@ -1,6 +1,5 @@
 import Foundation
-import NoteStore
-import Notes
+import NotesInterface
 
 public final class MemoryNoteStore: NoteStore, @unchecked Sendable {
     private let lock = NSLock()

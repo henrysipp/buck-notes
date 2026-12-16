@@ -1,6 +1,5 @@
-import NoteStore
-import Notes
-import StartupJob
+import NotesInterface
+import StartupInterface
 
 public struct PruneBlankNotes: StartupJob {
     private let tools: Tools
