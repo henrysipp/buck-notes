@@ -1,0 +1,25 @@
+load("//build_defs:hb_defs.bzl", "hb_library", "hb_service", "intent_handler")
+load("//tests/pair:intents.bzl", "PING_INTENT")
+
+# Every target here except `inner` must fail before Swift compilation.
+
+hb_service(name = "inner", srcs = ["Empty.swift"])
+
+# Another package's implementation is not visible.
+hb_service(name = "reaches_across", srcs = ["Empty.swift"], deps = ["//features/storage:file"])
+
+# Neither is a target in //features that no hb_ macro made.
+hb_service(name = "reaches_raw", srcs = ["Empty.swift"], deps = ["//features/text:text_ffi"])
+
+# The same package doesn't get around it.
+hb_service(name = "reaches_sibling", srcs = ["Empty.swift"], deps = [":inner"])
+
+hb_service(name = "reaches_inside", srcs = ["Empty.swift"], deps = [":inner_swift"])
+
+hb_library(name = "reaches_up", srcs = ["Empty.swift"], deps = ["//tests/sockets:interface"])
+
+hb_service(
+    name = "handles",
+    srcs = ["Empty.swift"],
+    plugins = [intent_handler(PING_INTENT, name = "Receiver")],
+)

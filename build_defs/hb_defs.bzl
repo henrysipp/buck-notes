@@ -8,6 +8,36 @@ TOOLBOX = "//features/toolbox:toolbox"
 # the sockets its libraries read or fill, and the plugins they offer.
 GraphInfo = provider(fields = ["defined", "sockets", "plugins", "intents"])
 
+# Which macro made a target: library, interface, feature, service or fake.
+ModuleInfo = provider(fields = ["kind"])
+
+IMPLEMENTATIONS = ["feature", "service", "fake"]
+
+# What each kind of module cannot depend on directly. Implementations reach each other
+# through sockets and intents, and a library stays below everything else.
+FORBIDDEN = {
+    "library": ["interface"] + IMPLEMENTATIONS,
+    "interface": IMPLEMENTATIONS,
+    "feature": IMPLEMENTATIONS,
+    "service": IMPLEMENTATIONS,
+    "fake": IMPLEMENTATIONS,
+}
+
+# Only these can depend on an implementation.
+LINKERS = ["//apps/...", "//tests:"]
+
+def _own_package():
+    return ["//{}:".format(package_name())]
+
+def _check_deps(ctx, kind):
+    for dep in ctx.attrs.deps:
+        info = dep.get(ModuleInfo)
+        if info and info.kind in FORBIDDEN[kind]:
+            fail("{} ({}) cannot depend on {} ({})".format(ctx.label.raw_target(), kind, dep.label.raw_target(), info.kind))
+        hidden = dep.label.name.endswith("_swift") or dep.label.name.endswith("_generated")
+        if not info and hidden and dep.label.package == ctx.label.package:
+            fail("{} cannot depend on {}, which is part of another module".format(ctx.label.raw_target(), dep.label.raw_target()))
+
 def _lower(name):
     return name[:1].lower() + name[1:]
 
@@ -28,6 +58,23 @@ def _collect(deps):
             plugins.update(info.plugins)
             intents.update(info.intents)
     return defined, sockets, plugins, intents
+
+# Libraries
+
+def _plain(ctx):
+    _check_deps(ctx, "library")
+    return ctx.attrs.implementation.providers + [ModuleInfo(kind = "library")]
+
+_plain_rule = rule(impl = _plain, attrs = {
+    "implementation": attrs.dep(),
+    "deps": attrs.list(attrs.dep()),
+})
+
+# Plain code that anything can import. It reads no sockets, offers no plugins and can only
+# depend on other libraries.
+def hb_library(name, deps = [], exported_deps = [], **kwargs):
+    _swift_library(name = name + "_swift", deps = deps, exported_deps = exported_deps, visibility = _own_package(), **kwargs)
+    _plain_rule(name = name, implementation = ":" + name + "_swift", deps = deps + exported_deps, visibility = ["PUBLIC"])
 
 # Interfaces
 
@@ -52,12 +99,17 @@ def many(protocol):
 def _interface(ctx):
     defined = {json.decode(s)["id"]: json.decode(s) for s in ctx.attrs.sockets}
     intents = {json.decode(i)["id"]: json.decode(i) for i in ctx.attrs.intents}
-    return ctx.attrs.implementation.providers + [GraphInfo(defined = defined, sockets = {}, plugins = {}, intents = intents)]
+    _check_deps(ctx, "interface")
+    return ctx.attrs.implementation.providers + [
+        GraphInfo(defined = defined, sockets = {}, plugins = {}, intents = intents),
+        ModuleInfo(kind = "interface"),
+    ]
 
 _interface_rule = rule(impl = _interface, attrs = {
     "implementation": attrs.dep(),
     "sockets": attrs.list(attrs.string()),
     "intents": attrs.list(attrs.string()),
+    "deps": attrs.list(attrs.dep()),
 })
 
 # The package's Interface/ folder as one module, <Folder>Interface. `sockets` maps each socket
@@ -75,10 +127,13 @@ def hb_interface(sockets = {}, intents = {}, srcs = None, module_name = None, de
         module_name = module,
         srcs = native.glob(["Interface/**/*.swift"]) if srcs == None else srcs,
         exported_deps = deps,
+        visibility = _own_package(),
     )
     _interface_rule(
         name = "interface",
         implementation = ":interface_swift",
+        deps = deps,
+        visibility = ["PUBLIC"],
         sockets = [json.encode({
             "id": id,
             "name": id.split(":")[1],
@@ -90,7 +145,7 @@ def hb_interface(sockets = {}, intents = {}, srcs = None, module_name = None, de
         intents = [json.encode({"id": id, "name": id.split(":")[1], "type": t, "module": module}) for id, t in intents.items()],
     )
 
-# Libraries
+# Implementations
 
 # `socket` and `intent` are ids.
 def plugin(socket, name):
@@ -169,6 +224,8 @@ _generated_rule = rule(impl = _generated, attrs = {
 
 def _library(ctx):
     impl = ctx.attrs.implementation
+    kind = ctx.attrs.kind
+    _check_deps(ctx, kind)
     defined, sockets, plugins, intents = _collect(ctx.attrs.deps)
     reads = [_find(defined, id) for id in ctx.attrs.sockets]
     needs = [s["id"] for s in reads]
@@ -176,6 +233,8 @@ def _library(ctx):
         sockets[s["id"]] = s
     for wired, intent, symbol in ctx.attrs.plugins:
         socket = _find(defined, wired) if wired else None
+        if intent and kind != "feature":
+            fail("{} is a {} and cannot handle {}. Only a feature handles intents".format(ctx.label.raw_target(), kind, intent))
         if socket:
             sockets[socket["id"]] = socket
             if socket["id"] in needs:
@@ -188,11 +247,17 @@ def _library(ctx):
             needs = needs,
             module = ctx.attrs.module,
             tools = ctx.attrs.tools,
+            kind = kind,
+            library = ctx.label.raw_target(),
         )
-    return impl.providers + [GraphInfo(defined = defined, sockets = sockets, plugins = plugins, intents = intents)]
+    return impl.providers + [
+        GraphInfo(defined = defined, sockets = sockets, plugins = plugins, intents = intents),
+        ModuleInfo(kind = kind),
+    ]
 
 _library_rule = rule(impl = _library, attrs = {
     "implementation": attrs.dep(),
+    "kind": attrs.enum(IMPLEMENTATIONS),
     "module": attrs.string(),
     "tools": attrs.bool(),
     "plugins": attrs.list(attrs.tuple(attrs.string(), attrs.string(), attrs.string())),
@@ -200,14 +265,16 @@ _library_rule = rule(impl = _library, attrs = {
     "deps": attrs.list(attrs.dep()),
 })
 
-# `sockets` lists the ids of what the library reads. Buck generates a `Sockets` struct with one lazy
+# The body of hb_feature, hb_service and hb_fake.
+#
+# `sockets` lists the ids of what the module reads. Buck generates a `Sockets` struct with one lazy
 # property per socket and `Tools = Toolbox<Sockets>`, and every plugin takes `init(tools:)`.
 # Pass `sockets = []` for tools with only the logger and dispatcher. Without `sockets`
 # there is no `Tools` and plugins take `init()`.
 #
-# Each plugin is a Swift type in this library. The generated file has one function per
-# socket the library fills, named after the socket, and `plugHandlers` for its intent handlers.
-def hb_apple_library(name, plugins = [], sockets = None, srcs = [], deps = [], exported_deps = [], **kwargs):
+# Each plugin is a Swift type in this module. The generated file has one function per
+# socket the module fills, named after the socket, and `plugHandlers` for its intent handlers.
+def _module(kind, name, plugins = [], sockets = None, srcs = [], deps = [], exported_deps = [], **kwargs):
     tools = sockets != None
     reads = sockets or []
     interfaces = {interface_of(id): True for id in reads}
@@ -230,18 +297,33 @@ def hb_apple_library(name, plugins = [], sockets = None, srcs = [], deps = [], e
             sockets = reads,
             plugins = entries,
             interfaces = interfaces.keys(),
+            visibility = _own_package(),
         )
         srcs.append(":" + name + "_generated")
-    _swift_library(name = name + "_swift", srcs = srcs, deps = deps, exported_deps = wired.keys(), **kwargs)
+    _swift_library(name = name + "_swift", srcs = srcs, deps = deps, exported_deps = wired.keys(), visibility = _own_package(), **kwargs)
     _library_rule(
         name = name,
         implementation = ":" + name + "_swift",
+        kind = kind,
+        visibility = LINKERS,
         module = kwargs["module_name"],
         tools = tools,
         plugins = entries,
         sockets = reads,
         deps = deps + wired.keys(),
     )
+
+# A user-facing area of the app. It can read sockets, fill them and handle intents.
+def hb_feature(name, **kwargs):
+    _module("feature", name, **kwargs)
+
+# Stateful code with no UI, like storage or networking. It reads and fills sockets.
+def hb_service(name, **kwargs):
+    _module("service", name, **kwargs)
+
+# A stand-in for a service in tests and preview apps. Only an `hb_app` with `fakes = True` can link it.
+def hb_fake(name, **kwargs):
+    _module("fake", name, **kwargs)
 
 # Apps
 
@@ -266,6 +348,9 @@ def _tools(plugin, known, names, setup):
 # Assembly.swift. Every socket is one Lazy that all of its readers share.
 def _assembly(ctx):
     _, known, offered, intents = _collect(ctx.attrs.deps)
+    for p in offered.values():
+        if p.kind == "fake" and not ctx.attrs.fakes:
+            fail("{} links the fake {}. Only an hb_app with fakes = True can".format(ctx.label.raw_target(), p.library))
     sockets = [known[id] for id in sorted(known)]
     ordered, handlers = resolve(sockets, offered.values(), intents.values())
     imports = {m: True for m in ["Intents", "Router", "Toolkit", "os"]}
@@ -295,14 +380,16 @@ def _assembly(ctx):
 
 _assembly_rule = rule(impl = _assembly, attrs = {
     "deps": attrs.list(attrs.dep()),
+    "fakes": attrs.bool(),
     "subsystem": attrs.string(),
 })
 
 # Checks what the app links and generates its `Assembly` as the `Composition` module. Every single
 # socket has exactly one plugin, every intent has exactly one handler and no sockets need each
-# other in a cycle. `subsystem` is the logger's.
-def app_graph(name, deps, subsystem = "dev.example.notes"):
-    _assembly_rule(name = name + "_source", deps = deps, subsystem = subsystem)
+# other in a cycle. `fakes` lets the app link `hb_fake` modules, for previews and tests.
+# `subsystem` is the logger's.
+def hb_app(name, deps, fakes = False, subsystem = "dev.example.notes"):
+    _assembly_rule(name = name + "_source", deps = deps, fakes = fakes, subsystem = subsystem)
     _swift_library(name = name, module_name = "Composition", srcs = [":" + name + "_source"], exported_deps = deps + [INTENTS, ROUTER, TOOLBOX])
 
 # Both clients use the same apple_binary with different SDKs and bundle layouts.

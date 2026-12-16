@@ -1,16 +1,16 @@
-load("//build_defs:hb_defs.bzl", "hb_apple_library", "plugin")
+load("//build_defs:hb_defs.bzl", "hb_fake", "hb_service", "plugin")
 load("//features/notes:sockets.bzl", "NOTE_STORE_SOCKET")
 
-# An app links one of these.
+# An app links one of these. Only a preview or test app can link the fake.
 
-hb_apple_library(
+hb_service(
     name = "file",
     module_name = "FileStorage",
     srcs = ["Private/FileNoteStore.swift"],
     plugins = [plugin(NOTE_STORE_SOCKET, name = "FileNoteStore")],
 )
 
-hb_apple_library(
+hb_fake(
     name = "memory",
     module_name = "MemoryStorage",
     srcs = ["Private/MemoryNoteStore.swift"],

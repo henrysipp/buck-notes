@@ -1,10 +1,10 @@
-load("//build_defs:hb_defs.bzl", "hb_apple_library", "hb_interface", "intent_handler", "plugin")
+load("//build_defs:hb_defs.bzl", "hb_feature", "hb_interface", "hb_service", "intent_handler", "plugin")
 load("//tests/sockets:sockets.bzl", "ECHO_SOCKET", "GREETING_SOCKET")
 load(":intents.bzl", "PING_INTENT", "PONG_INTENT")
 
 hb_interface(intents = {PING_INTENT: "PingIntent", PONG_INTENT: "PongIntent"})
 
-hb_apple_library(
+hb_feature(
     name = "Left",
     srcs = ["Left.swift"],
     plugins = [intent_handler(PONG_INTENT, name = "Receiver")],
@@ -12,21 +12,21 @@ hb_apple_library(
 
 # Tools with no sockets still carry the dispatcher.
 # Extra is a second Ping handler for the graph that must fail.
-[hb_apple_library(
+[hb_feature(
     name = side,
     srcs = ["Right.swift"],
     sockets = [],
     plugins = [intent_handler(PING_INTENT, name = "Receiver")],
 ) for side in ["Right", "Extra"]]
 
-hb_apple_library(
+hb_service(
     name = "source",
     module_name = "GreetingSource",
     srcs = ["Original.swift"],
     plugins = [plugin(GREETING_SOCKET, name = "Original")],
 )
 
-hb_apple_library(
+hb_service(
     name = "repeater",
     module_name = "GreetingRepeater",
     srcs = ["Repeater.swift"],

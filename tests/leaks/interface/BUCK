@@ -1,0 +1,6 @@
+load("//build_defs:hb_defs.bzl", "hb_interface", "hb_service")
+
+hb_service(name = "implementation", srcs = ["Empty.swift"])
+
+# Invalid interface. It cannot depend on an implementation, even its own package's.
+hb_interface(srcs = ["Empty.swift"], deps = [":implementation"])

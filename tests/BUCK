@@ -1,4 +1,4 @@
-load("//build_defs:hb_defs.bzl", "app_graph", "hb_apple_library", "plugin")
+load("//build_defs:hb_defs.bzl", "hb_app", "hb_service", "plugin")
 load("//features/notes:sockets.bzl", "NOTE_STORE_SOCKET")
 load("//features/startup:sockets.bzl", "STARTUP_JOB_SOCKET")
 load("//tests/sockets:sockets.bzl", "FIRST_SOCKET", "SECOND_SOCKET")
@@ -8,14 +8,14 @@ PAIR = ["//tests/pair:Left", "//tests/pair:source", "//tests/pair:repeater"]
 # Libraries
 
 # A many socket arrives as an array beside a single one.
-hb_apple_library(
+hb_service(
     name = "job_reader",
     module_name = "JobReader",
     srcs = ["JobReader.swift"],
     sockets = [STARTUP_JOB_SOCKET, NOTE_STORE_SOCKET],
 )
 
-hb_apple_library(
+hb_service(
     name = "cyclic_a",
     module_name = "CyclicA",
     srcs = ["CyclicA.swift"],
@@ -23,7 +23,7 @@ hb_apple_library(
     plugins = [plugin(FIRST_SOCKET, name = "A")],
 )
 
-hb_apple_library(
+hb_service(
     name = "cyclic_b",
     module_name = "CyclicB",
     srcs = ["CyclicB.swift"],
@@ -32,7 +32,7 @@ hb_apple_library(
 )
 
 # Invalid library. A plugin cannot be built from its own socket.
-hb_apple_library(
+hb_service(
     name = "own_socket",
     module_name = "OwnSocket",
     srcs = ["CyclicA.swift"],
@@ -41,7 +41,7 @@ hb_apple_library(
 )
 
 # Invalid library. An id that no interface maps must fail before Swift compilation.
-hb_apple_library(
+hb_service(
     name = "undefined_socket",
     module_name = "UndefinedSocket",
     srcs = ["JobReader.swift"],
@@ -50,23 +50,27 @@ hb_apple_library(
 
 # Test graphs
 
-app_graph(name = "pair", deps = PAIR + ["//tests/pair:Right"], subsystem = "dev.example.notes.tests")
+hb_app(name = "pair", deps = PAIR + ["//tests/pair:Right"], subsystem = "dev.example.notes.tests")
 
 # An intent the app links with no handler must fail before Swift compilation.
-app_graph(name = "missing_pair", deps = PAIR)
+hb_app(name = "missing_pair", deps = PAIR)
 
 # Two handlers for one intent must fail before Swift compilation.
-app_graph(name = "duplicate_pair", deps = PAIR + ["//tests/pair:Right", "//tests/pair:Extra"])
+hb_app(name = "duplicate_pair", deps = PAIR + ["//tests/pair:Right", "//tests/pair:Extra"])
 
 # A constructor cycle must fail before Swift compilation.
-app_graph(name = "cycle", deps = [":cyclic_a", ":cyclic_b"])
+hb_app(name = "cycle", deps = [":cyclic_a", ":cyclic_b"])
 
-app_graph(name = "missing_storage", deps = ["//features/notes:notes"])
+hb_app(name = "missing_storage", deps = ["//features/notes:notes"])
 
-app_graph(
+hb_app(
     name = "two_stores",
+    fakes = True,
     deps = ["//features/notes:notes", "//features/storage:file", "//features/storage:memory"],
 )
+
+# A production app cannot link a fake.
+hb_app(name = "production_with_fake", deps = ["//features/notes:notes", "//features/storage:memory"])
 
 # Test binaries
 

@@ -53,6 +53,31 @@ expect_failure //tests:cycle 'construction cycle'
 expect_failure //tests:undefined_socket '//tests/sockets:Third is not defined by //tests/sockets:interface'
 expect_failure //tests:own_socket 'cannot take a toolbox containing its own socket FIRST_SOCKET'
 
+expect_failure //tests/leaks:reaches_across '`root//features/storage:file` is not visible to'
+expect_failure //tests/leaks:reaches_raw '`root//features/text:text_ffi` is not visible to'
+expect_failure //tests/leaks:reaches_sibling '(service) cannot depend on root//tests/leaks:inner (service)'
+expect_failure //tests/leaks:reaches_inside 'cannot depend on root//tests/leaks:inner_swift, which is part of another module'
+expect_failure //tests/leaks:reaches_up '(library) cannot depend on root//tests/sockets:interface (interface)'
+expect_failure //tests/leaks:handles 'is a service and cannot handle //tests/pair:PingIntent'
+expect_failure //tests/leaks/interface:interface '(interface) cannot depend on root//tests/leaks/interface:implementation (service)'
+expect_failure //tests:production_with_fake 'links the fake root//features/storage:memory'
+
+# A private edit in a feature may only rebuild that feature, the assembly and the app.
+probe=features/notes/Private/PruneBlankNotes.swift
+original=$(mktemp)
+"$b" build -c notes.sdk=macosx //apps:production_app
+cp "$probe" "$original"
+trap 'cp "$original" "$probe"' EXIT
+printf '\nprivate func cacheProbe() -> Int { 41 + 1 }\n' >> "$probe"
+"$b" build -c notes.sdk=macosx //apps:production_app
+reran=$("$b" log what-ran | awk -F'\t' '{print $2}' | awk '{print $1}' | sort -u)
+cp "$original" "$probe"
+trap - EXIT
+grep -Fxq root//features/notes:notes_swift <<< "$reran" || { echo "The edited feature did not rebuild"; exit 1; }
+others=$(grep -Fxv -e root//features/notes:notes_swift -e root//apps:production -e root//apps:production_app <<< "$reran" || true)
+[[ -z "$others" ]] || { echo "A private edit in notes also rebuilt:"; echo "$others"; exit 1; }
+echo "PASS A private edit in a feature rebuilds only it, the assembly and the app"
+
 for variant in production preview; do
     provider=FileNoteStore; chosen=file; other=memory
     if [[ "$variant" == preview ]]; then provider=MemoryNoteStore; chosen=memory; other=file; fi

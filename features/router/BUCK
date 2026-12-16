@@ -1,9 +1,9 @@
+load("//build_defs:hb_defs.bzl", "hb_library")
+
 # An app's assembly creates the router. Features send through //features/intents.
-apple_library(
+hb_library(
     name = "router",
     module_name = "Router",
     srcs = ["IntentRouter.swift"],
     exported_deps = ["//features/intents:intents"],
-    preferred_linkage = "static",
-    swift_version = "6",
 )

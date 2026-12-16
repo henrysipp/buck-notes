@@ -25,7 +25,7 @@ You need Xcode with an iOS 18+ simulator, Python 3.9+, `zstd` and [mise](https:/
 | Path | Contents |
 | --- | --- |
 | [build_defs/toolchains](build_defs/toolchains/BUCK) | Apple, Swift and Rust toolchains that follow the SDK chosen with `-c notes.sdk=` |
-| [build_defs/hb_defs.bzl](build_defs/hb_defs.bzl) | `hb_interface`, `hb_apple_library`, `plugin`, `intent_handler`, `app_graph` and the app bundle rule |
+| [build_defs/hb_defs.bzl](build_defs/hb_defs.bzl) | `hb_library`, `hb_interface`, `hb_feature`, `hb_service`, `hb_fake`, `hb_app`, `plugin`, `intent_handler` and the app bundle rule |
 | [build_defs/resolve.bzl](build_defs/resolve.bzl) | Graph validation |
 | [features/toolbox](features/toolbox/Toolbox.swift) | `Toolbox` and `Lazy`, the value every feature is handed |
 | [features/intents](features/intents/BUCK) | The `IntentHandler`, `IntentDispatcher` and `IntentPlugging` protocols features use |
@@ -89,10 +89,10 @@ The folder that defines a socket owns it. Other features load the id from there,
 
 ## Plugins
 
-A plugin is a Swift type that fills a socket. A library lists its plugins:
+A plugin is a Swift type that fills a socket. A module lists its plugins:
 
 ```python
-hb_apple_library(
+hb_fake(
     name = "memory",
     module_name = "MemoryStorage",
     srcs = ["Private/MemoryNoteStore.swift"],
@@ -100,14 +100,43 @@ hb_apple_library(
 )
 ```
 
-`hb_apple_library` wraps `apple_library`. It adds the socket's interface to the library's dependencies, generates a function that builds the plugin, here `MemoryStorage.noteStore()`, and records the plugins on the target so `app_graph` can check them. Plugins also carry through one `hb_apple_library` depending on another, but not through a plain `apple_library`.
+`hb_feature`, `hb_service` and `hb_fake` wrap `apple_library`. Each adds the socket's interface to the module's dependencies, generates a function that builds the plugin, here `MemoryStorage.noteStore()`, and records the plugins on the target so `hb_app` can check them.
+
+## Module kinds
+
+The macro a module is made with decides what it can depend on and what can depend on it.
+
+| Macro | Holds | Can depend on | Who can depend on it |
+| --- | --- | --- | --- |
+| `hb_library` | Plain code with no sockets or plugins, like [features/text](features/text/BUCK) | libraries | anything |
+| `hb_interface` | A package's socket protocols, intents and shared types | interfaces, libraries | anything |
+| `hb_feature` | A user-facing area. It reads and fills sockets and handles intents | interfaces, libraries | apps |
+| `hb_service` | Stateful code with no UI, like storage. It reads and fills sockets | interfaces, libraries | apps |
+| `hb_fake` | A stand-in for a service, like the memory store | interfaces, libraries | apps with `fakes = True` |
+| `hb_app` | The generated assembly | anything | the app binary |
+
+A feature, service or fake is an implementation, and only an app can depend on one. So a change inside an implementation can only rebuild that module, the app's assembly and the app. `make test` edits a private function in notes and checks that nothing else recompiles.
+
+These fail during analysis, before any Swift compiles:
+
+| Mistake | Error |
+| --- | --- |
+| Depending on another package's implementation | `` `root//features/storage:file` is not visible to `` |
+| Depending on an implementation in the same package | `(service) cannot depend on ... (service)` |
+| Depending on a module's `_swift` or `_generated` target | `which is part of another module` |
+| An interface that depends on an implementation | `(interface) cannot depend on ... (service)` |
+| A library that depends on an interface | `(library) cannot depend on ... (interface)` |
+| An intent handler in a service or fake | `Only a feature handles intents` |
+| A production app that links a fake | `links the fake //features/storage:memory` |
+
+[features/PACKAGE](features/PACKAGE) makes any other target under `features/`, like a plain `apple_library`, visible only to apps.
 
 ## Toolboxes
 
-A library lists the sockets its code reads. [features/notes/BUCK](features/notes/BUCK):
+A module lists the sockets its code reads. [features/notes/BUCK](features/notes/BUCK):
 
 ```python
-hb_apple_library(
+hb_feature(
     name = "notes",
     module_name = "NoteFeature",
     srcs = glob(["Private/**/*.swift"]),
@@ -177,10 +206,10 @@ cat $(.build/buck2 build //features/notes:notes_generated --show-simple-output)
 
 ## Apps
 
-`app_graph` generates each app variant's `Assembly.swift` from what the variant links and compiles it as the `Composition` module. [apps/BUCK](apps/BUCK):
+`hb_app` generates each app variant's `Assembly.swift` from what the variant links and compiles it as the `Composition` module. [apps/BUCK](apps/BUCK):
 
 ```python
-app_graph(name = "production", deps = COMMON + ["//features/storage:file"])
+hb_app(name = "production", deps = COMMON + ["//features/storage:file"])
 ```
 
 The assembly makes one `Lazy` per socket and passes the same one to every library that reads it, so they share one instance. It makes one toolbox per library and plugs every linked library's handlers. The preview app's `init`:
@@ -201,9 +230,9 @@ To see an app's generated assembly:
 cat $(.build/buck2 build //apps:preview_source --show-simple-output)
 ```
 
-The production app never compiles or links the memory store, because it doesn't depend on it.
+The production app never compiles or links the memory store, because it doesn't depend on it. It couldn't if it tried, because the memory store is an `hb_fake` and only the preview app sets `fakes = True`.
 
-`app_graph` also checks what the app links. These fail during analysis, before any Swift compiles:
+`hb_app` also checks what the app links. These fail during analysis, before any Swift compiles:
 
 | Mistake | Error |
 | --- | --- |

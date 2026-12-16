@@ -1,4 +1,4 @@
-load("//build_defs:hb_defs.bzl", "hb_apple_library", "hb_interface", "intent_handler", "plugin", "single")
+load("//build_defs:hb_defs.bzl", "hb_feature", "hb_interface", "intent_handler", "plugin", "single")
 load("//features/startup:sockets.bzl", "STARTUP_JOB_SOCKET")
 load(":sockets.bzl", "CREATE_NOTE_INTENT", "DELETE_NOTE_INTENT", "NOTE_STORE_SOCKET")
 
@@ -12,7 +12,7 @@ hb_interface(
     deps = ["//features/text:text"],
 )
 
-hb_apple_library(
+hb_feature(
     name = "notes",
     module_name = "NoteFeature",
     srcs = glob(["Private/**/*.swift"]),

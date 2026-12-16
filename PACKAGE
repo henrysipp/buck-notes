@@ -1,2 +1,2 @@
-# Every target in this repo can be depended on from anywhere.
+# The default. //features narrows it, and the hb_ macros set their own.
 package(inherit = True, visibility = ["PUBLIC"])

@@ -1,0 +1,2 @@
+# Anything here that isn't made by an hb_ macro can only be linked by an app.
+package(inherit = False, visibility = ["//apps/...", "//tests:"])
