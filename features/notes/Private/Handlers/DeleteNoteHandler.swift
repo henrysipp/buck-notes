@@ -1,12 +1,13 @@
 import Foundation
 import Intents
-import NoteTools
+import NoteStore
+import NotesIntents
 import Notes
 
 public struct DeleteNoteHandler: IntentHandler {
-    private let tools: NoteTools
+    private let tools: Tools
 
-    public init(tools: NoteTools) { self.tools = tools }
+    public init(tools: Tools) { self.tools = tools }
 
     public func handle(_ intent: DeleteNoteIntent) {
         guard let id = UUID(uuidString: intent.id) else { return }

@@ -1,0 +1,9 @@
+# What every feature is handed: the logger, the dispatcher and the sockets it listed.
+apple_library(
+    name = "toolbox",
+    module_name = "Toolkit",
+    srcs = ["Lazy.swift", "Toolbox.swift"],
+    exported_deps = ["//features/intents:intents"],
+    preferred_linkage = "static",
+    swift_version = "6",
+)

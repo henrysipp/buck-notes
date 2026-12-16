@@ -1,19 +1,27 @@
-# NoteStore becomes NOTE_STORE_SOCKET, the name the BUCK files use.
-def constant(socket):
+def _snake(name):
     out = ""
-    for i, c in enumerate(socket["name"].elems()):
+    for i, c in enumerate(name.elems()):
         if i and c.isupper():
             out += "_"
         out += c.upper()
-    return out + "_SOCKET"
+    return out
 
-def _needs(plugin):
-    return plugin.toolbox.sockets if plugin.toolbox else []
+# NoteStore becomes NOTE_STORE_SOCKET, the name the BUCK files use.
+def constant(socket):
+    return _snake(socket["name"]) + "_SOCKET"
 
-# Intent handlers are built last and sending is lazy, so only toolboxes order construction.
-def resolve(sockets, plugins):
+# Intent handlers are built last and sending is lazy, so only the sockets a library reads order construction.
+def resolve(sockets, plugins, intents):
     filled = {s["id"]: [] for s in sockets}
     plugins = sorted(plugins, key = lambda p: p.id)
+    handled = {}
+    for p in [p for p in plugins if p.intent]:
+        if p.intent["id"] in handled:
+            fail("two handlers for {}: {} and {}".format(_snake(p.intent["name"]), handled[p.intent["id"]], p.id))
+        handled[p.intent["id"]] = p.id
+    for i in sorted(intents, key = lambda i: i["id"]):
+        if i["id"] not in handled:
+            fail("missing handler for {} ({})".format(_snake(i["name"]), i["id"]))
     for p in [p for p in plugins if p.socket]:
         group = filled[p.socket["id"]]
         if group and not p.socket["many"]:
@@ -25,7 +33,7 @@ def resolve(sockets, plugins):
     pending = {s["id"]: s for s in sockets}
     ordered = []
     for _ in range(len(pending)):
-        ready = [id for id in pending if not any([need in pending for p in filled[id] for need in _needs(p)])]
+        ready = [id for id in pending if not any([need in pending for p in filled[id] for need in p.needs])]
         if not ready:
             fail("construction cycle: " + ", ".join([constant(s) for s in pending.values()]))
         for id in ready:

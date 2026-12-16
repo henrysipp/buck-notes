@@ -11,14 +11,6 @@ expect_failure() {
     echo "PASS $1 rejected as expected ($2)"
 }
 
-expect_trap() {
-    if log=$("$b" run -c notes.sdk=macosx "$1" 2>&1); then
-        echo "Unexpected success $1"; exit 1
-    fi
-    grep -Fq "$2" <<< "$log" || { echo "$log"; exit 1; }
-    echo "PASS $1 trapped as expected ($2)"
-}
-
 "$b" run -c notes.sdk=macosx //tests:text
 "$b" build //tests:text
 echo "PASS Rust-backed library builds for macOS and the simulator"
@@ -35,21 +27,34 @@ notes=$("$b" run -c notes.sdk=macosx //apps:cli_demo -- $'Call the plumber\nbefo
 [[ "$notes" == $'Call the plumber (5 words)\nGroceries (6 words)\nTrip ideas (10 words)' ]] || { echo "Unexpected notes: $notes"; exit 1; }
 echo "PASS Command-line client seeds and creates notes through the assembly"
 
-tools=$("$b" build //tests:JobTools_source --show-simple-output)
-grep -Fq 'public let startupJobs: [any StartupJob]' "$tools"
-"$b" build //tests:JobTools
-echo "PASS Toolbox with a many socket compiles"
+tools=$("$b" build //tests:job_reader_generated --show-simple-output)
+grep -Fq 'public var startupJobs: [any StartupJob]' "$tools"
+"$b" build //tests:job_reader
+echo "PASS Tools with a many socket compile, and scope again"
 
-expect_trap //tests:ping_missing 'No handler for PingIntent'
-expect_trap //tests:ping_duplicate 'Two handlers for PingIntent'
+notes=$("$b" build //features/notes:notes_generated --show-simple-output)
+grep -Fq 'public typealias Tools = Toolbox<Sockets>' "$notes"
+grep -Fq 'router.plug(CreateNoteIntent.self) { CreateNoteHandler(tools: tools) }' "$notes"
+grep -Fq 'PruneBlankNotes(tools: tools)' "$notes"
+echo "PASS Notes gets its sockets, handlers and startup jobs generated"
+
+assembly=$("$b" build //apps:preview_source --show-simple-output)
+grep -Fq 'let noteStore = Lazy<any NoteStore> { MemoryStorage.noteStore() }' "$assembly"
+grep -Fq 'let noteFeatureTools = app.scoped(NoteFeature.Sockets(noteStore: noteStore))' "$assembly"
+grep -Fq 'let sampleDataTools = app.scoped(SampleData.Sockets(noteStore: noteStore))' "$assembly"
+grep -Fq 'NoteFeature.plugHandlers(into: router, tools: noteFeatureTools)' "$assembly"
+echo "PASS Preview assembly is generated and shares one store"
+
+expect_failure //tests:missing_pair 'missing handler for PING_INTENT'
+expect_failure //tests:duplicate_pair 'two handlers for PING_INTENT'
 expect_failure //tests:missing_storage 'missing plugin for NOTE_STORE_SOCKET'
 expect_failure //tests:two_stores 'two plugins for NOTE_STORE_SOCKET'
 expect_failure //tests:cycle 'construction cycle'
 expect_failure //tests:own_socket 'cannot take a toolbox containing its own socket FIRST_SOCKET'
 
 for variant in production preview; do
-    provider=FileNoteStore; other=memory
-    if [[ "$variant" == preview ]]; then provider=MemoryNoteStore; other=file; fi
+    provider=FileNoteStore; chosen=file; other=memory
+    if [[ "$variant" == preview ]]; then provider=MemoryNoteStore; chosen=memory; other=file; fi
 
     mac=$("$b" build -c notes.sdk=macosx "//apps:${variant}_macos" --show-simple-output)
     executable=$(plutil -extract CFBundleExecutable raw "$mac/Contents/Info.plist")
@@ -58,11 +63,8 @@ for variant in production preview; do
     bundle=$("$b" build "//apps:${variant}_ios" --show-simple-output)
     [[ -x "$bundle/Notes" && -s "$bundle/Info.plist" ]]
 
-    assembly=$("$b" build "//apps:${variant}_source" --show-simple-output)
-    grep -Fq "$provider()" "$assembly"
-    grep -Fq 'let noteTools = NoteTools(noteStore: noteStore, dispatcher: router)' "$assembly"
-    grep -Fq 'router.plug(NoteFeature.CreateNoteHandler(tools: noteTools))' "$assembly"
-    grep -Fq 'PruneBlankNotes(tools: noteTools)' "$assembly"
+    store=$("$b" build "//features/storage:${chosen}_generated" --show-simple-output)
+    grep -Fq "$provider()" "$store"
     deps=$("$b" cquery "filter('^root//features/', deps(//apps:${variant}_app))" | awk '{print $1}')
     grep -Fxq 'root//features/text:text_ffi' <<< "$deps"
     if grep -Fxq "root//features/storage:$other" <<< "$deps"; then

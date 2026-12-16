@@ -3,14 +3,17 @@ load("//build_defs:hb_defs.bzl", "app_graph", "client_bundle")
 VARIANTS = ["production", "preview"]
 COMMON = ["//features/notes:notes"]
 
-# What an app links decides what fills each socket.
+# What an app links decides what fills each socket. Buck generates the Assembly that does the plugging.
 
 app_graph(name = "production", deps = COMMON + ["//features/storage:file"])
 
-app_graph(name = "preview", deps = COMMON + [
-    "//features/samples:samples",
-    "//features/storage:memory",
-])
+app_graph(
+    name = "preview",
+    deps = COMMON + [
+        "//features/samples:samples",
+        "//features/storage:memory",
+    ],
+)
 
 # Binaries
 

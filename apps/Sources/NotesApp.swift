@@ -2,6 +2,7 @@ import Composition
 import Intents
 import NoteStore
 import Notes
+import NotesIntents
 import StartupJob
 import SwiftUI
 

@@ -1,5 +1,6 @@
 import Composition
 import Notes
+import NotesIntents
 import StartupJob
 
 let graph = Assembly()

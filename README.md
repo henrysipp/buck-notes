@@ -1,6 +1,6 @@
 # buck-notes
 
-A Buck2 setup for Swift and Rust apps on Apple Silicon Macs, shown with a small notes app. Buck2 checks the app's dependency graph, generates the Swift that wires features together, compiles each module and links the iOS and macOS clients against the local Xcode install.
+A Buck2 setup for Swift and Rust apps on Apple Silicon Macs, shown with a small notes app. Buck2 checks the app's dependency graph, generates each feature's socket code, compiles each module and links the iOS and macOS clients against the local Xcode install.
 
 The build rules come from a larger private app. The notes app only exists to exercise them.
 
@@ -25,10 +25,11 @@ You need Xcode with an iOS 18+ simulator, Python 3.9+, `zstd` and [mise](https:/
 | Path | Contents |
 | --- | --- |
 | [build_defs/toolchains](build_defs/toolchains/BUCK) | Apple, Swift and Rust toolchains that follow the SDK chosen with `-c notes.sdk=` |
-| [build_defs/socket_defs.bzl](build_defs/socket_defs.bzl) | `socket`, which defines the constants |
-| [build_defs/hb_defs.bzl](build_defs/hb_defs.bzl) | `hb_apple_library`, `plugin`, `intent_handler`, `toolbox`, `socket_libraries`, `app_graph` and the app bundle rule |
-| [build_defs/resolve.bzl](build_defs/resolve.bzl) | Graph validation and construction order |
-| [features/intents](features/intents/BUCK) | The `IntentHandler` and `IntentDispatcher` protocols features use |
+| [build_defs/socket_defs.bzl](build_defs/socket_defs.bzl) | `socket` and `intent`, which define the constants |
+| [build_defs/hb_defs.bzl](build_defs/hb_defs.bzl) | `hb_apple_library`, `plugin`, `intent_handler`, `socket_libraries`, `intent_library`, `app_graph` and the app bundle rule |
+| [build_defs/resolve.bzl](build_defs/resolve.bzl) | Graph validation |
+| [features/toolbox](features/toolbox/Toolbox.swift) | `Toolbox` and `Lazy`, the value every feature is handed |
+| [features/intents](features/intents/BUCK) | The `IntentHandler`, `IntentDispatcher` and `IntentPlugging` protocols features use |
 | [features/router](features/router/IntentRouter.swift) | The `IntentRouter` class each app's assembly creates |
 | [third_party/rust](third_party/rust/BUCK) | Crates resolved by Cargo and turned into Buck targets by Reindeer |
 | [features](features) | The notes app's modules |
@@ -86,112 +87,142 @@ hb_apple_library(
 )
 ```
 
-`hb_apple_library` wraps `apple_library`. It adds the socket's protocol to the library's dependencies and records the plugins on the target, so an app that depends on the library gets them. Plugins also carry through one `hb_apple_library` depending on another, but not through a plain `apple_library`.
-
-## Apps
-
-What an app links decides what fills each socket. [apps/BUCK](apps/BUCK):
-
-```python
-COMMON = ["//features/notes:notes"]
-
-app_graph(name = "production", deps = COMMON + ["//features/storage:file"])
-
-app_graph(name = "preview", deps = COMMON + [
-    "//features/samples:samples",
-    "//features/storage:memory",
-])
-```
-
-There is no central list of sockets. An app's sockets are the ones its deps plug into or take in a toolbox. `app_graph` collects them with their plugins and generates an `Assembly` class with one property per socket. The production app never compiles or links the memory store, because it doesn't depend on it.
-
-These fail during analysis, before any Swift compiles:
-
-| Mistake | Error |
-| --- | --- |
-| No plugin for a single socket | `missing plugin for NOTE_STORE_SOCKET` |
-| Two plugins for a single socket | `two plugins for NOTE_STORE_SOCKET` |
-| Plugins whose toolboxes need each other's sockets | `construction cycle` |
-| A plugin whose toolbox holds its own socket | `cannot take a toolbox containing its own socket` |
+`hb_apple_library` wraps `apple_library`. It adds the socket's protocol to the library's dependencies, generates a function that builds the plugin, here `MemoryStorage.noteStore()`, and records the plugins on the target so `app_graph` can check them. Plugins also carry through one `hb_apple_library` depending on another, but not through a plain `apple_library`.
 
 ## Toolboxes
 
-A `toolbox` names the sockets a library's plugins may use. Buck generates a Swift struct with one property per socket, plus the dispatcher.
+A library lists the sockets its code reads. [features/notes/BUCK](features/notes/BUCK):
 
 ```python
-toolbox(name = "NoteTools", sockets = [NOTE_STORE_SOCKET])
-
 hb_apple_library(
     name = "notes",
     module_name = "NoteFeature",
     srcs = glob(["Private/**/*.swift"]),
-    toolbox = ":NoteTools",
+    sockets = [NOTE_STORE_SOCKET],
     plugins = [
-        intent_handler(name = "CreateNoteHandler"),
-        intent_handler(name = "DeleteNoteHandler"),
+        intent_handler(CREATE_NOTE_INTENT, name = "CreateNoteHandler"),
+        intent_handler(DELETE_NOTE_INTENT, name = "DeleteNoteHandler"),
         plugin(STARTUP_JOB_SOCKET, name = "PruneBlankNotes"),
     ],
 )
 ```
 
-Every plugin in a library with a toolbox takes `init(tools:)`. A plugin in a library without one takes `init()`.
+Buck writes `NoteFeature_Generated.swift` into the library's own module:
 
 ```swift
-import NoteTools
+@_exported import Intents
+@_exported import NoteStore
+@_exported import NotesIntents
+@_exported import Toolkit
 import StartupJob
 
-public struct PruneBlankNotes: StartupJob {
-    private let tools: NoteTools
+public struct Sockets: Sendable {
+    private let _noteStore: Lazy<any NoteStore>
+    public var noteStore: any NoteStore { _noteStore.get() }
+    public init(noteStore: Lazy<any NoteStore>) {
+        _noteStore = noteStore
+    }
+}
 
-    public init(tools: NoteTools) { self.tools = tools }
+public typealias Tools = Toolbox<Sockets>
+
+public func plugHandlers(into router: some IntentPlugging, tools: Tools) {
+    router.plug(CreateNoteIntent.self) { CreateNoteHandler(tools: tools) }
+    router.plug(DeleteNoteIntent.self) { DeleteNoteHandler(tools: tools) }
+}
+
+public func startupJobs(tools: Tools) -> [any StartupJob] {
+    [PruneBlankNotes(tools: tools)]
 }
 ```
 
-The assembly builds each toolbox once, after the plugins for all of its sockets, and hands the same value to every plugin that names it. Toolboxes are `Sendable`, so socket protocols have to be too.
-
-## Intents
-
-An intent is a plain Swift struct in a feature's `Public/` folder, such as [CreateNoteIntent](features/notes/Public/CreateNoteIntent.swift). Buck doesn't define intents and no socket is involved. A handler is a type that conforms to `IntentHandler`:
+[Toolbox](features/toolbox/Toolbox.swift) is one handwritten struct with a logger, the dispatcher and the feature's `Sockets`. Feature code reads all three from the same value:
 
 ```swift
-import Intents
-import NoteTools
-import Notes
-
 public struct CreateNoteHandler: IntentHandler {
-    private let tools: NoteTools
+    private let tools: Tools
 
-    public init(tools: NoteTools) { self.tools = tools }
+    public init(tools: Tools) { self.tools = tools }
 
     public func handle(_ intent: CreateNoteIntent) {
         tools.noteStore.save(Note(body: intent.body))
+        tools.logger.debug("Created a note")
     }
 }
 ```
 
-The library lists it with `intent_handler(name = "CreateNoteHandler")`. That adds one line to the assembly of every app that links the library: `router.plug(NoteFeature.CreateNoteHandler(tools: noteTools))`.
+- With `sockets = [...]`, every plugin in the library takes `init(tools:)`, and a socket that isn't listed has no property to read.
+- With `sockets = []`, `Tools` has only the logger and dispatcher.
+- Without `sockets`, there is no `Tools` and plugins take `init()`.
 
-Code sends with `tools.dispatcher.send(CreateNoteIntent(body: "..."))`. A sender depends on the library that holds the intent struct and never on the handler.
+A socket is a [Lazy](features/toolbox/Lazy.swift) box, so its plugin is built the first time a feature reads it. Toolkit are `Sendable`, so socket protocols have to be too.
 
-Two hand-written packages do the work:
+To see a library's generated file:
 
-- [features/intents](features/intents/BUCK) has the `IntentHandler` and `IntentDispatcher` protocols. This is all a feature sees.
-- [features/router](features/router/IntentRouter.swift) has `IntentRouter`, which keeps one handler per intent type and conforms to `IntentDispatcher`. Only the generated assembly depends on it.
+```bash
+cat $(.build/buck2 build //features/notes:notes_generated --show-simple-output)
+```
 
-The assembly plugs handlers in after everything else is built, so two handlers can send to each other without that being a cycle.
+## Apps
 
-Buck doesn't know which intent a handler takes, so these two mistakes are caught when the app runs, not when it builds:
+`app_graph` generates each app variant's `Assembly.swift` from what the variant links and compiles it as the `Composition` module. [apps/BUCK](apps/BUCK):
 
-| Mistake | Caught |
-| --- | --- |
-| Two handlers for one intent | At launch, when the assembly is constructed |
-| No handler for an intent | The first time it's sent |
+```python
+app_graph(name = "production", deps = COMMON + ["//features/storage:file"])
+```
 
-To see the generated wiring:
+The assembly makes one `Lazy` per socket and passes the same one to every library that reads it, so they share one instance. It makes one toolbox per library and plugs every linked library's handlers. The preview app's `init`:
+
+```swift
+let router = IntentRouter()
+let app = Toolbox(logger: Logger(subsystem: "dev.example.notes", category: "app"), dispatcher: router)
+let noteStore = Lazy<any NoteStore> { MemoryStorage.noteStore() }
+let noteFeatureTools = app.scoped(NoteFeature.Sockets(noteStore: noteStore))
+let sampleDataTools = app.scoped(SampleData.Sockets(noteStore: noteStore))
+let startupJobs = Lazy<[any StartupJob]> { NoteFeature.startupJobs(tools: noteFeatureTools) + SampleData.startupJobs(tools: sampleDataTools) }
+NoteFeature.plugHandlers(into: router, tools: noteFeatureTools)
+```
+
+To see an app's generated assembly:
 
 ```bash
 cat $(.build/buck2 build //apps:preview_source --show-simple-output)
 ```
+
+The production app never compiles or links the memory store, because it doesn't depend on it.
+
+`app_graph` also checks what the app links. These fail during analysis, before any Swift compiles:
+
+| Mistake | Error |
+| --- | --- |
+| No plugin for a single socket | `missing plugin for NOTE_STORE_SOCKET` |
+| Two plugins for a single socket | `two plugins for NOTE_STORE_SOCKET` |
+| No handler for an intent the app links | `missing handler for CREATE_NOTE_INTENT` |
+| Two handlers for one intent | `two handlers for CREATE_NOTE_INTENT` |
+| Libraries that read each other's sockets | `construction cycle` |
+| A plugin in a library that reads the plugin's own socket | `cannot take a toolbox containing its own socket` |
+
+## Intents
+
+An intent is a plain Swift struct in a feature's `Public/Intents/` folder, such as [CreateNoteIntent](features/notes/Public/Intents/CreateNoteIntent.swift). The feature's `sockets.bzl` has a constant for each one:
+
+```python
+CREATE_NOTE_INTENT = intent("CreateNoteIntent", "//features/notes")
+DELETE_NOTE_INTENT = intent("DeleteNoteIntent", "//features/notes")
+
+INTENTS = [CREATE_NOTE_INTENT, DELETE_NOTE_INTENT]
+```
+
+The feature's BUCK file calls `intent_library(INTENTS)`, which builds them as one library with no dependencies, here `//features/notes:NotesIntents`. An intent's fields are plain values and ids, so a sender doesn't pull in the feature's models.
+
+A handler is a type that conforms to `IntentHandler`, listed with `intent_handler(CREATE_NOTE_INTENT, name = "CreateNoteHandler")`. The generated `plugHandlers` only compiles if the handler's `Intent` is the one BUCK names.
+
+Code sends with `tools.dispatcher.send(CreateNoteIntent(body: "..."))`. A sender depends on the intents library and never on the handler.
+
+- [features/intents](features/intents/BUCK) has the `IntentHandler`, `IntentDispatcher` and `IntentPlugging` protocols. This is all a feature sees.
+- [features/router](features/router/IntentRouter.swift) has `IntentRouter`, which keeps one handler per intent type and builds it the first time the intent is sent. Only an app's assembly depends on it.
+
+Two handlers can send to each other, because a handler is looked up when an intent is sent.
 
 ## Native Apple build
 

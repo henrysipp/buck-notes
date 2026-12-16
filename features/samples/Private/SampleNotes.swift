@@ -1,12 +1,12 @@
 import Foundation
-import NoteTools
+import NoteStore
 import Notes
 import StartupJob
 
 public struct SampleNotes: StartupJob {
-    private let tools: NoteTools
+    private let tools: Tools
 
-    public init(tools: NoteTools) { self.tools = tools }
+    public init(tools: Tools) { self.tools = tools }
 
     public func run() async {
         guard tools.noteStore.all().isEmpty else { return }

@@ -1,4 +1,4 @@
-# An app's generated assembly creates the router. Features send through //features/intents.
+# An app's assembly creates the router. Features send through //features/intents.
 apple_library(
     name = "router",
     module_name = "Router",

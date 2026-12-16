@@ -1,25 +1,25 @@
-load("//build_defs:hb_defs.bzl", "app_graph", "hb_apple_library", "plugin", "toolbox")
+load("//build_defs:hb_defs.bzl", "app_graph", "hb_apple_library", "plugin")
 load("//features/notes:sockets.bzl", "NOTE_STORE_SOCKET")
 load("//features/startup:sockets.bzl", "STARTUP_JOB_SOCKET")
 load("//tests/sockets:sockets.bzl", "FIRST_SOCKET", "SECOND_SOCKET")
 
 PAIR = ["//tests/pair:Left", "//tests/pair:source", "//tests/pair:repeater"]
 
-# Toolboxes
-
-toolbox(name = "FirstTools", sockets = [FIRST_SOCKET])
-toolbox(name = "SecondTools", sockets = [SECOND_SOCKET])
+# Libraries
 
 # A many socket arrives as an array beside a single one.
-toolbox(name = "JobTools", sockets = [STARTUP_JOB_SOCKET, NOTE_STORE_SOCKET])
-
-# Libraries
+hb_apple_library(
+    name = "job_reader",
+    module_name = "JobReader",
+    srcs = ["JobReader.swift"],
+    sockets = [STARTUP_JOB_SOCKET, NOTE_STORE_SOCKET],
+)
 
 hb_apple_library(
     name = "cyclic_a",
     module_name = "CyclicA",
     srcs = ["CyclicA.swift"],
-    toolbox = ":SecondTools",
+    sockets = [SECOND_SOCKET],
     plugins = [plugin(FIRST_SOCKET, name = "A")],
 )
 
@@ -27,7 +27,7 @@ hb_apple_library(
     name = "cyclic_b",
     module_name = "CyclicB",
     srcs = ["CyclicB.swift"],
-    toolbox = ":FirstTools",
+    sockets = [FIRST_SOCKET],
     plugins = [plugin(SECOND_SOCKET, name = "B")],
 )
 
@@ -36,14 +36,18 @@ hb_apple_library(
     name = "own_socket",
     module_name = "OwnSocket",
     srcs = ["CyclicA.swift"],
-    toolbox = ":FirstTools",
+    sockets = [FIRST_SOCKET],
     plugins = [plugin(FIRST_SOCKET, name = "A")],
 )
 
 # Test graphs
 
-app_graph(name = "pair", deps = PAIR + ["//tests/pair:Right"])
+app_graph(name = "pair", deps = PAIR + ["//tests/pair:Right"], subsystem = "dev.example.notes.tests")
+
+# An intent the app links with no handler must fail before Swift compilation.
 app_graph(name = "missing_pair", deps = PAIR)
+
+# Two handlers for one intent must fail before Swift compilation.
 app_graph(name = "duplicate_pair", deps = PAIR + ["//tests/pair:Right", "//tests/pair:Extra"])
 
 # A constructor cycle must fail before Swift compilation.
@@ -65,10 +69,9 @@ apple_binary(
     swift_version = "6",
 )
 
-# Handlers are matched to intents at launch, so the two broken pairs build and then trap.
-[apple_binary(
-    name = name,
+apple_binary(
+    name = "ping",
     srcs = ["demo/main.swift"],
-    deps = [":" + graph],
+    deps = [":pair"],
     swift_version = "6",
-) for name, graph in [("ping", "pair"), ("ping_missing", "missing_pair"), ("ping_duplicate", "duplicate_pair")]]
+)

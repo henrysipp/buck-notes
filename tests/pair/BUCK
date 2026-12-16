@@ -1,26 +1,24 @@
-load("//build_defs:hb_defs.bzl", "hb_apple_library", "intent_handler", "plugin", "toolbox")
+load("//build_defs:hb_defs.bzl", "hb_apple_library", "intent_handler", "intent_library", "plugin")
 load("//tests/sockets:sockets.bzl", "ECHO_SOCKET", "GREETING_SOCKET")
+load(":intents.bzl", "INTENTS", "PING_INTENT", "PONG_INTENT")
 
-# A toolbox with no sockets still carries the dispatcher.
-toolbox(name = "PairTools")
-toolbox(name = "EchoTools", sockets = [GREETING_SOCKET])
-
-hb_apple_library(name = "PairIntents", srcs = ["Intents.swift"])
+intent_library(INTENTS)
 
 hb_apple_library(
     name = "Left",
     srcs = ["Left.swift"],
     exported_deps = [":PairIntents"],
-    plugins = [intent_handler(name = "Receiver")],
+    plugins = [intent_handler(PONG_INTENT, name = "Receiver")],
 )
 
-# Extra is a second Ping handler for the graph that must fail at launch.
+# Tools with no sockets still carry the dispatcher.
+# Extra is a second Ping handler for the graph that must fail.
 [hb_apple_library(
     name = side,
     srcs = ["Right.swift"],
-    toolbox = ":PairTools",
+    sockets = [],
     exported_deps = [":PairIntents"],
-    plugins = [intent_handler(name = "Receiver")],
+    plugins = [intent_handler(PING_INTENT, name = "Receiver")],
 ) for side in ["Right", "Extra"]]
 
 hb_apple_library(
@@ -34,6 +32,6 @@ hb_apple_library(
     name = "repeater",
     module_name = "GreetingRepeater",
     srcs = ["Repeater.swift"],
-    toolbox = ":EchoTools",
+    sockets = [GREETING_SOCKET],
     plugins = [plugin(ECHO_SOCKET, name = "Repeater")],
 )

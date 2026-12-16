@@ -1,11 +1,10 @@
 import Intents
 import PairIntents
-import PairTools
 
 public struct Receiver: IntentHandler {
-    private let tools: PairTools
+    private let tools: Tools
 
-    public init(tools: PairTools) { self.tools = tools }
+    public init(tools: Tools) { self.tools = tools }
 
     public func handle(_ intent: PingIntent) {
         tools.dispatcher.send(PongIntent())

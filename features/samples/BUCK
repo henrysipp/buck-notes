@@ -1,10 +1,11 @@
 load("//build_defs:hb_defs.bzl", "hb_apple_library", "plugin")
+load("//features/notes:sockets.bzl", "NOTE_STORE_SOCKET")
 load("//features/startup:sockets.bzl", "STARTUP_JOB_SOCKET")
 
 hb_apple_library(
     name = "samples",
     module_name = "SampleData",
     srcs = ["Private/SampleNotes.swift"],
-    toolbox = "//features/notes:NoteTools",
+    sockets = [NOTE_STORE_SOCKET],
     plugins = [plugin(STARTUP_JOB_SOCKET, name = "SampleNotes")],
 )
